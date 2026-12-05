@@ -1,0 +1,13 @@
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(120% 60% at 100% 0%,rgba(28,140,190,.28),transparent 60%),linear-gradient(180deg,#04192b,#020c16 70%) fixed;color:#e8f1f6;font:16px/1.6 Inter,Segoe UI,system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 22px 60px}
+h1{font:500 30px/1.2 Outfit,Segoe UI,sans-serif;margin:0 0 6px}
+h2{font:500 20px Outfit,Segoe UI,sans-serif;margin:30px 0 8px;color:#fff}
+.k{font:600 11px Outfit,sans-serif;letter-spacing:.3em;color:#9db4c3}
+.sub{color:#9db4c3;margin:0 0 24px}
+a{color:#3cc4ee}
+.card{background:rgba(255,255,255,.045);border:1px solid rgba(160,215,240,.13);border-radius:18px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:22px}li{margin:4px 0}
+footer{margin-top:40px;color:#6a8596;font-size:13px;text-align:center}
+table{border-collapse:collapse;width:100%;font-size:14.5px}td,th{border-bottom:1px solid rgba(160,215,240,.13);padding:8px 6px;text-align:left;vertical-align:top}th{color:#9db4c3;font-weight:500}
