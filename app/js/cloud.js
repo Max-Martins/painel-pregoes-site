@@ -309,10 +309,88 @@
   const STP = { SUBSCRIPTION_STATE_ACTIVE: 'authorized', SUBSCRIPTION_STATE_IN_GRACE_PERIOD: 'authorized', SUBSCRIPTION_STATE_CANCELED: 'cancelled',
     SUBSCRIPTION_STATE_ON_HOLD: 'paused', SUBSCRIPTION_STATE_PAUSED: 'paused', SUBSCRIPTION_STATE_PENDING: 'pending', SUBSCRIPTION_STATE_EXPIRED: 'expired' };
   const brl = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  // Canal direto: 'pix' = pagamento único (Pix, cartão ou boleto), 'cartao' = assinatura com renovação automática
+  // Canal direto: 'pix' = Pix direto na conta do recebedor (QR Code + confirmação manual), 'cartao' = assinatura no Mercado Pago
   let modoPag = 'pix';
-  const DICA_PIX = 'Pagamento único pelo Mercado Pago (Pix, cartão ou boleto). Com Pix, o acesso é liberado em segundos. Não renova sozinho: quando vencer, é só pagar de novo.';
-  const DICA_CARTAO = 'Assinatura no cartão de crédito pelo Mercado Pago, renovada automaticamente. Cancele quando quiser em Mais › Assinatura.';
+  const DICA_PIX = 'Pix direto, sem intermediário: o app gera o QR Code e o código "copia e cola" com o valor do plano. Depois de pagar, toque em "Já paguei"; o acesso é liberado assim que o pagamento for conferido. Não renova sozinho.';
+  const DICA_CARTAO = 'Assinatura no cartão de crédito pelo Mercado Pago, renovada automaticamente e liberada na hora. Cancele quando quiser em Mais › Assinatura.';
+
+  /* ---------- Pix (BR Code estático, padrão EMV/Banco Central) ---------- */
+  const tlv = (id, v) => id + String(v.length).padStart(2, '0') + v;
+  function crc16(txt) {
+    let c = 0xFFFF;
+    for (const byte of new TextEncoder().encode(txt)) {
+      c ^= byte << 8;
+      for (let i = 0; i < 8; i++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF;
+    }
+    return c.toString(16).toUpperCase().padStart(4, '0');
+  }
+  const limpo = (t, max) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, max);
+  /** Monta o "Pix copia e cola" (BR Code) com chave, valor e identificador do pedido. */
+  function brCode({ chave, nome, cidade, valor, txid }) {
+    const corpo = tlv('00', '01')
+      + tlv('26', tlv('00', 'br.gov.bcb.pix') + tlv('01', String(chave).trim()))
+      + tlv('52', '0000') + tlv('53', '986') + tlv('54', Number(valor).toFixed(2)) + tlv('58', 'BR')
+      + tlv('59', limpo(nome, 25) || 'RECEBEDOR') + tlv('60', limpo(cidade, 15) || 'BRASIL')
+      + tlv('62', tlv('05', String(txid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || '***'))
+      + '6304';
+    return corpo + crc16(corpo);
+  }
+  function qrSvg(txt) {
+    if (typeof window.qrcode !== 'function') return '';
+    const q = window.qrcode(0, 'M'); q.addData(txt); q.make();
+    return q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  }
+  /** Janela do Pix: QR Code, copia e cola e o aviso "Já paguei". Resolve quando é fechada. */
+  function janelaPix(d) {
+    return new Promise(resolve => {
+      const codigo = brCode(d);
+      const box = document.createElement('div');
+      box.className = 'pixm'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Pagamento por Pix');
+      box.innerHTML = `<div class="pixm-sh" data-pix="fechar"></div><div class="pixm-pn">
+        <div class="pixm-t"><b>Pagar com Pix</b><button type="button" class="ib" data-pix="fechar" aria-label="Fechar">✕</button></div>
+        <p class="pixm-v">${esc(brl(d.valor))}<small>${esc(d.plano || '')}${d.meses ? ` · ${d.meses === 1 ? '1 mês' : d.meses + ' meses'} de acesso` : ''}</small></p>
+        <div class="pixm-qr">${qrSvg(codigo) || '<p>QR Code indisponível — use o código abaixo.</p>'}</div>
+        <p class="pixm-h">Abra o app do seu banco › <b>Pix</b> › <b>Ler QR Code</b> ou <b>Pix Copia e Cola</b>. Confira o recebedor: <b>${esc(d.nome)}</b> (PicPay).</p>
+        <label class="lf"><span>Pix copia e cola</span><textarea readonly rows="3" class="pixm-c" spellcheck="false">${esc(codigo)}</textarea></label>
+        <button type="button" class="btn full" data-pix="copiar">Copiar código Pix</button>
+        <button type="button" class="btn pri full" data-pix="paguei">Já paguei</button>
+        <p class="msg pixm-m" role="status"></p>
+        <p class="pixm-h">Pedido ${esc(d.txid)} · o acesso é liberado após a conferência do pagamento.</p></div>`;
+      const msg = box.querySelector('.pixm-m');
+      const fechar = informado => { box.remove(); document.removeEventListener('keydown', esc_); resolve({ ok: true, pix: true, informado }); };
+      let informado = false;
+      const esc_ = e => { if (e.key === 'Escape') fechar(informado); };
+      document.addEventListener('keydown', esc_);
+      box.addEventListener('click', async ev => {
+        const b = ev.target.closest('[data-pix]'); if (!b) return;
+        const a = b.dataset.pix;
+        if (a === 'fechar') return fechar(informado);
+        if (a === 'copiar') {
+          let ok = false;
+          try { ok = window.NATIVE && window.NATIVE.copy ? await window.NATIVE.copy(codigo) : (await navigator.clipboard.writeText(codigo), true); } catch (e) {}
+          if (!ok) { const t = box.querySelector('.pixm-c'); t.focus(); t.select(); }
+          msg.textContent = ok ? 'Código copiado. Cole no app do seu banco em "Pix Copia e Cola".' : 'Selecione o código acima e copie.';
+          return;
+        }
+        if (a === 'paguei') {
+          b.disabled = true; msg.textContent = 'Registrando…';
+          try {
+            const { error } = await sb.rpc('pix_informar', { p_id: d.id }); if (error) throw new Error(msgErro(error));
+            informado = true;
+            b.textContent = 'Pagamento informado ✓';
+            msg.textContent = 'Recebemos seu aviso. Assim que o pagamento for conferido, seu acesso é liberado — depois toque em "Já paguei — verificar".';
+          } catch (e) { msg.textContent = e.message || 'Não foi possível registrar. Tente de novo.'; b.disabled = false; }
+        }
+      });
+      document.body.appendChild(box);
+      const bt = box.querySelector('[data-pix="copiar"]'); if (bt) bt.focus();
+    });
+  }
+  async function pagarPix(plano) {
+    const { data, error } = await sb.rpc('pix_criar', { p_plano: plano });
+    if (error) throw new Error(msgErro(error));
+    return janelaPix(data);
+  }
   document.addEventListener('click', ev => {
     const b = ev.target.closest && ev.target.closest('[data-modo]'); if (!b) return;
     modoPag = b.dataset.modo === 'cartao' ? 'cartao' : 'pix';
@@ -339,10 +417,13 @@
       await chamarFuncao({ acao: 'teste', nome: d.nome, email: d.email, senha: d.senha }, null, 'pagamentos');
       return signIn(d.email, d.senha);
     },
-    /** Gera a assinatura no Mercado Pago e abre o checkout (cartão, Pix ou saldo). */
+    /** Forma de pagamento escolhida no canal direto ('pix' ou 'cartao'). */
+    modo: () => ehPlay() ? 'play' : modoPag,
+    /** Pix: mostra QR Code/copia e cola. Cartão: abre a assinatura no Mercado Pago. Play: cobrança do Google. */
     async assinar(plano) {
       if (ehPlay()) { await iniciarPlay(); await window.PLAY.comprar(plano); return { ok: true, play: true }; }
-      const j = await chamarFuncao({ acao: modoPag === 'cartao' ? 'assinar' : 'pix', plano }, await tokenAtual(), 'pagamentos');
+      if (modoPag === 'pix') return pagarPix(plano);
+      const j = await chamarFuncao({ acao: 'assinar', plano }, await tokenAtual(), 'pagamentos');
       if (window.NATIVE && window.NATIVE.openUrl) await window.NATIVE.openUrl(j.link); else window.open(j.link, '_blank', 'noopener');
       return j;
     },
@@ -378,7 +459,7 @@
   function planosHTML(info) {
     if (!info || !info.planos || !info.planos.length) return '<p class="lg-h">Planos indisponíveis no momento.</p>';
     const direto = info.canal !== 'play' && info.pagamento_ativo;
-    return `<div class="pl-box">${direto ? `<div class="seg pl-modo" role="group" aria-label="Forma de pagamento"><button type="button" data-modo="pix" class="${modoPag === 'pix' ? 'on' : ''}">Pix · pagamento único</button><button type="button" data-modo="cartao" class="${modoPag === 'cartao' ? 'on' : ''}">Cartão · renova sozinho</button></div>` : ''}<div class="pl-l">${info.planos.map(p => `<button type="button" class="pl" data-plano="${esc(p.id)}"${info.pagamento_ativo ? '' : ' disabled'}>
+    return `<div class="pl-box">${direto ? `<div class="seg pl-modo" role="group" aria-label="Forma de pagamento"><button type="button" data-modo="pix" class="${modoPag === 'pix' ? 'on' : ''}">Pix</button><button type="button" data-modo="cartao" class="${modoPag === 'cartao' ? 'on' : ''}">Cartão · renova sozinho</button></div>` : ''}<div class="pl-l">${info.planos.map(p => `<button type="button" class="pl" data-plano="${esc(p.id)}"${info.pagamento_ativo ? '' : ' disabled'}>
       <span class="pl-n">${esc(p.nome)}</span><span class="pl-v">${esc(p.precoLoja || brl(p.valor))}<small>${p.meses === 1 ? '/mês' : p.meses === 12 ? '/ano' : ` a cada ${p.meses} meses`}</small></span>
       ${p.destaque ? `<span class="pl-d">${esc(p.destaque)}</span>` : ''}</button>`).join('')}</div>
       <p class="lg-h">${!info.pagamento_ativo ? (info.canal === 'play' ? 'Assinatura indisponível no momento. Tente novamente mais tarde.' : 'Pagamento on-line em configuração. Por enquanto, use uma chave de registro.')
@@ -393,6 +474,8 @@
     async cancelar(chave) { const { error } = await sb.from('licencas').update({ cancelada: true }).eq('chave', chave).is('usada_por', null); if (error) throw new Error(msgErro(error)); },
     async usuarios() { const { data, error } = await sb.from('perfis').select('id,email,nome,papel,ativo,espaco,valido_ate,criado_em').order('criado_em'); if (error) throw new Error(msgErro(error)); return data; },
     async alterar(id, patch) { const { error } = await sb.from('perfis').update(patch).eq('id', id); if (error) throw new Error(msgErro(error)); },
+    async pixPedidos() { const { data, error } = await sb.from('pix_pedidos').select('id,user_id,plano,meses,valor,txid,status,criado_em,informado_em,decidido_em').order('criado_em', { ascending: false }).limit(80); if (error) throw new Error(msgErro(error)); return data || []; },
+    async pixDecidir(id, aprovar) { const { data, error } = await sb.rpc('pix_decidir', { p_id: id, p_aprovar: !!aprovar }); if (error) throw new Error(msgErro(error)); return data; },
     async redefinirSenha(user_id, senha) { const { data: { session } } = await sb.auth.getSession(); await chamarFuncao({ acao: 'redefinir_senha', user_id, senha }, session && session.access_token); }
   };
 
@@ -423,11 +506,13 @@
       const msg = document.getElementById('lgM');
       const pl = ev.target.closest('[data-plano]');
       if (pl) {
-        pl.disabled = true; msg.textContent = ehPlay() ? 'Abrindo o Google Play…' : 'Abrindo o Mercado Pago…';
+        const modo = pag.modo();
+        pl.disabled = true; msg.textContent = modo === 'play' ? 'Abrindo o Google Play…' : modo === 'pix' ? 'Gerando o Pix…' : 'Abrindo o Mercado Pago…';
         try {
-          await pag.assinar(pl.dataset.plano);
+          const r = await pag.assinar(pl.dataset.plano);
           if (ehPlay() && perfil && perfil.valido_ate && new Date(perfil.valido_ate) > new Date()) return liberar(perfil.valido_ate, 'Assinatura confirmada. Acesso liberado');
-          msg.textContent = 'Conclua o pagamento no Mercado Pago e volte aqui. A liberação é automática; se demorar, toque em "Já paguei — verificar".';
+          msg.textContent = r && r.pix ? (r.informado ? 'Pagamento informado. Assim que for conferido, toque em "Já paguei — verificar" para entrar.' : '')
+            : 'Conclua o pagamento no Mercado Pago e volte aqui. A liberação é automática; se demorar, toque em "Já paguei — verificar".';
         }
         catch (e) { msg.textContent = e.message || msgErro(e); }
         pl.disabled = false; return;
@@ -436,11 +521,11 @@
       if (b.dataset.lg === 'sair') { await signOut(); el.classList.add('hide'); el.innerHTML = ''; if (H.onSignedOut) H.onSignedOut(); return; }
       if (b.dataset.lg === 'chave') { comChave = true; tela(); return; }
       if (b.dataset.lg === 'verificar') {
-        b.disabled = true; msg.textContent = ehPlay() ? 'Consultando o Google Play…' : 'Consultando o Mercado Pago…';
+        b.disabled = true; msg.textContent = ehPlay() ? 'Consultando o Google Play…' : 'Consultando pagamentos…';
         try {
           const j = await pag.verificar();
           if (j.valido_ate && new Date(j.valido_ate) > new Date()) return liberar(j.valido_ate, 'Pagamento confirmado. Acesso liberado');
-          msg.textContent = j.assinatura && j.assinatura.status === 'pending' ? 'O pagamento ainda não foi aprovado. Pix e cartão costumam levar poucos minutos.' : 'Nenhum pagamento aprovado encontrado.';
+          msg.textContent = j.assinatura && j.assinatura.status === 'pending' ? 'O pagamento ainda não foi aprovado. Pix e cartão costumam levar poucos minutos.' : 'Pagamento ainda não confirmado. Se pagou por Pix, aguarde a conferência e tente de novo em alguns minutos.';
         } catch (e) { msg.textContent = e.message || msgErro(e); }
         b.disabled = false;
       }

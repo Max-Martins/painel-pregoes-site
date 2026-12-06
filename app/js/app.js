@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const PLAYC = window.PP_CANAL === 'play';
-const APP = { nome: 'Painel de Pregões', v: '1.6.4', build: '2026.12.06', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.5', termosData: '06/12/2026' };
+const APP = { nome: 'Painel de Pregões', v: '1.6.5', build: '2026.12.06', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.5', termosData: '06/12/2026' };
 const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD;
 const NUVEM = !!(C && C.enabled);
 
@@ -616,10 +616,12 @@ function openRenew() {
   $('#accPn').onclick = async ev => {
     const pl = ev.target.closest('[data-plano]'), b = ev.target.closest('[data-as]');
     if (pl) {
-      pl.disabled = true; m.textContent = PLAYC ? 'Abrindo o Google Play…' : 'Abrindo o Mercado Pago…';
+      const modo = C.pag.modo();
+      pl.disabled = true; m.textContent = modo === 'play' ? 'Abrindo o Google Play…' : modo === 'pix' ? 'Gerando o Pix…' : 'Abrindo o Mercado Pago…';
       try {
-        await C.pag.assinar(pl.dataset.plano);
+        const r = await C.pag.assinar(pl.dataset.plano);
         if (PLAYC) { const j = await C.pag.verificar(); mostrar(j); render(true); m.textContent = 'Assinatura confirmada. Obrigado!'; }
+        else if (r && r.pix) m.textContent = r.informado ? 'Pagamento por Pix informado. O acesso é estendido assim que o pagamento for conferido.' : '';
         else m.textContent = 'Conclua o pagamento no Mercado Pago. A liberação é automática; se demorar, toque em "Já paguei — verificar".';
       }
       catch (e) { m.textContent = e.message || String(e); }
@@ -628,7 +630,7 @@ function openRenew() {
     if (!b) return;
     b.disabled = true;
     try {
-      if (b.dataset.as === 'verificar') { m.textContent = PLAYC ? 'Consultando o Google Play…' : 'Consultando o Mercado Pago…'; const j = await C.pag.verificar(); mostrar(j); m.textContent = j.creditados ? 'Pagamento confirmado.' : 'Nenhum pagamento novo aprovado.'; render(true); }
+      if (b.dataset.as === 'verificar') { m.textContent = PLAYC ? 'Consultando o Google Play…' : 'Consultando pagamentos…'; const j = await C.pag.verificar(); mostrar(j); m.textContent = j.creditados ? 'Pagamento confirmado.' : 'Nenhum pagamento novo aprovado. Pix é liberado após a conferência; a validade acima já mostra o que foi confirmado.'; render(true); }
       if (b.dataset.as === 'cancelar' && PLAYC) { await C.pag.cancelar(); m.textContent = 'Abrimos as assinaturas da Play Store.'; b.disabled = false; return; }
       if (b.dataset.as === 'cancelar') {
         if (!confirm('Cancelar a renovação automática? Seu acesso continua até ' + $('#asAte').textContent + '.')) { b.disabled = false; return; }
@@ -678,17 +680,30 @@ function vAdmin() {
    <label class="lf"><span>Quantidade</span><input id="admQtd" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
    <button class="btn pri full" data-act="agerar">Gerar</button>
    <div id="admNovas"></div></div>
+  <div class="card"><h2>Pix a confirmar<small id="admPc"></small></h2><p class="cnt" style="margin:0 0 8px">Confira no PicPay se o valor caiu antes de aprovar. Aprovar estende o acesso do cliente pelo período do plano.</p><div id="admP" class="admL"><div class="empty">Carregando…</div></div></div>
   <div class="card"><h2>Usuários<small id="admUc"></small></h2><div id="admU" class="admL"><div class="empty">Carregando…</div></div></div>
   <div class="card"><h2>Chaves<small id="admKc"></small></h2><div id="admK" class="admL"><div class="empty">Carregando…</div></div></div>
   <p class="cnt" style="margin-top:12px">Equipe: quem está na sua equipe compartilha situação, resultado e observações com você. Clientes avulsos têm marcações próprias. Favoritos são sempre individuais.</p>${sig()}`;
 }
 async function admCarregar() {
   try {
-    const [U, K] = await Promise.all([C.adm.usuarios(), C.adm.chaves()]);
+    const [U, K, P] = await Promise.all([C.adm.usuarios(), C.adm.chaves(), C.adm.pixPedidos().catch(() => [])]);
     const me = C.perfil || {}, nomeDe = Object.fromEntries(U.map(u => [u.id, u.nome || u.email]));
     const agora = new Date();
     const sit = u => !u.ativo ? ['Bloqueado', 's3'] : u.valido_ate && new Date(u.valido_ate) <= agora ? ['Vencido', 's4'] : u.valido_ate ? [`Até ${fdia(u.valido_ate)}`, 's1'] : ['Sem vencimento', 's2'];
     const el = $('#admU'); if (!el) return;
+    const emailDe = Object.fromEntries(U.map(u => [u.id, u.email]));
+    const ST_PIX = { aguardando: ['QR gerado', 's4'], informado: ['Cliente informou pagamento', 's1'], aprovado: ['Aprovado', 's2'], recusado: ['Recusado', 's3'] };
+    const abertos = P.filter(p => p.status === 'informado' || p.status === 'aguardando');
+    const recentes = P.filter(p => p.status === 'aprovado' || p.status === 'recusado').slice(0, 10);
+    const hora = t => t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    $('#admPc').textContent = `${P.filter(p => p.status === 'informado').length} informado(s)`;
+    $('#admP').innerHTML = [...abertos.sort((a, b) => (a.status === 'informado' ? 0 : 1) - (b.status === 'informado' ? 0 : 1)), ...recentes].map(p => {
+      const [st, cl] = ST_PIX[p.status] || [p.status, 's3'], aberto = p.status === 'informado' || p.status === 'aguardando';
+      return `<div class="admI"><div class="admH"><b>${esc(Number(p.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))} · ${esc(p.plano)}</b><span class="pill ${cl}">${esc(st)}</span></div>
+      <p>${esc(nomeDe[p.user_id] || '—')} · ${esc(emailDe[p.user_id] || '')}<br>Pedido ${esc(p.txid)} · gerado ${hora(p.criado_em)}${p.informado_em ? ' · informado ' + hora(p.informado_em) : ''}${p.decidido_em ? ' · decidido ' + hora(p.decidido_em) : ''}</p>
+      ${aberto ? `<div class="admB"><button class="chip" data-act="pixok" data-id="${p.id}" data-valor="${esc(p.valor)}" data-quem="${esc(emailDe[p.user_id] || '')}">Aprovar e liberar</button><button class="chip" data-act="pixno" data-id="${p.id}">Recusar</button></div>` : ''}</div>`;
+    }).join('') || '<div class="empty">Nenhum pedido de Pix.</div>';
     $('#admUc').textContent = `${U.length} · ${U.filter(u => u.ativo && (!u.valido_ate || new Date(u.valido_ate) > agora)).length} com acesso`;
     el.innerHTML = U.map(u => {
       const [st, cl] = sit(u), eq = u.espaco === me.espaco, eu = u.id === me.id;
@@ -800,6 +815,8 @@ document.addEventListener('click', async ev => {
     case 'uilim': if (confirm('Deixar este usuário sem data de vencimento (equipe interna)?')) admAcao(() => C.adm.alterar(t.dataset.id, { valido_ate: null }), 'Sem vencimento'); break;
     case 'upass': openPassAdm(t.dataset.id, t.dataset.email); break;
     case 'upsave': savePassAdm(); break;
+    case 'pixok': if (confirm(`Confirmar que R$ ${Number(t.dataset.valor).toFixed(2).replace('.', ',')} de ${t.dataset.quem} caiu no PicPay e liberar o acesso?`)) admAcao(() => C.adm.pixDecidir(t.dataset.id, true), 'Pix aprovado. Acesso liberado'); break;
+    case 'pixno': if (confirm('Recusar este pedido de Pix? O cliente não terá o acesso estendido.')) admAcao(() => C.adm.pixDecidir(t.dataset.id, false), 'Pedido recusado'); break;
     case 'acopy1': toast(await N.copy(t.dataset.chave) ? 'Chave copiada' : 'Não foi possível copiar'); break;
     case 'psave': savePass(); break;
     case 'cout':
