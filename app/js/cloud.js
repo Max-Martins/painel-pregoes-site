@@ -309,6 +309,17 @@
   const STP = { SUBSCRIPTION_STATE_ACTIVE: 'authorized', SUBSCRIPTION_STATE_IN_GRACE_PERIOD: 'authorized', SUBSCRIPTION_STATE_CANCELED: 'cancelled',
     SUBSCRIPTION_STATE_ON_HOLD: 'paused', SUBSCRIPTION_STATE_PAUSED: 'paused', SUBSCRIPTION_STATE_PENDING: 'pending', SUBSCRIPTION_STATE_EXPIRED: 'expired' };
   const brl = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  // Canal direto: 'pix' = pagamento único (Pix, cartão ou boleto), 'cartao' = assinatura com renovação automática
+  let modoPag = 'pix';
+  const DICA_PIX = 'Pagamento único pelo Mercado Pago (Pix, cartão ou boleto). Com Pix, o acesso é liberado em segundos. Não renova sozinho: quando vencer, é só pagar de novo.';
+  const DICA_CARTAO = 'Assinatura no cartão de crédito pelo Mercado Pago, renovada automaticamente. Cancele quando quiser em Mais › Assinatura.';
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest && ev.target.closest('[data-modo]'); if (!b) return;
+    modoPag = b.dataset.modo === 'cartao' ? 'cartao' : 'pix';
+    const box = b.closest('.pl-box'); if (!box) return;
+    box.querySelectorAll('[data-modo]').forEach(x => x.classList.toggle('on', x === b));
+    const h = box.querySelector('.pl-dica'); if (h) h.textContent = modoPag === 'pix' ? DICA_PIX : DICA_CARTAO;
+  });
   const pag = {
     canal,
     async planos(force) {
@@ -331,7 +342,7 @@
     /** Gera a assinatura no Mercado Pago e abre o checkout (cartão, Pix ou saldo). */
     async assinar(plano) {
       if (ehPlay()) { await iniciarPlay(); await window.PLAY.comprar(plano); return { ok: true, play: true }; }
-      const j = await chamarFuncao({ acao: 'assinar', plano }, await tokenAtual(), 'pagamentos');
+      const j = await chamarFuncao({ acao: modoPag === 'cartao' ? 'assinar' : 'pix', plano }, await tokenAtual(), 'pagamentos');
       if (window.NATIVE && window.NATIVE.openUrl) await window.NATIVE.openUrl(j.link); else window.open(j.link, '_blank', 'noopener');
       return j;
     },
@@ -366,12 +377,13 @@
   /** Cartões dos planos (HTML) — usados na tela de bloqueio e em Mais › Assinatura. */
   function planosHTML(info) {
     if (!info || !info.planos || !info.planos.length) return '<p class="lg-h">Planos indisponíveis no momento.</p>';
-    return `<div class="pl-l">${info.planos.map(p => `<button type="button" class="pl" data-plano="${esc(p.id)}"${info.pagamento_ativo ? '' : ' disabled'}>
+    const direto = info.canal !== 'play' && info.pagamento_ativo;
+    return `<div class="pl-box">${direto ? `<div class="seg pl-modo" role="group" aria-label="Forma de pagamento"><button type="button" data-modo="pix" class="${modoPag === 'pix' ? 'on' : ''}">Pix · pagamento único</button><button type="button" data-modo="cartao" class="${modoPag === 'cartao' ? 'on' : ''}">Cartão · renova sozinho</button></div>` : ''}<div class="pl-l">${info.planos.map(p => `<button type="button" class="pl" data-plano="${esc(p.id)}"${info.pagamento_ativo ? '' : ' disabled'}>
       <span class="pl-n">${esc(p.nome)}</span><span class="pl-v">${esc(p.precoLoja || brl(p.valor))}<small>${p.meses === 1 ? '/mês' : p.meses === 12 ? '/ano' : ` a cada ${p.meses} meses`}</small></span>
       ${p.destaque ? `<span class="pl-d">${esc(p.destaque)}</span>` : ''}</button>`).join('')}</div>
       <p class="lg-h">${!info.pagamento_ativo ? (info.canal === 'play' ? 'Assinatura indisponível no momento. Tente novamente mais tarde.' : 'Pagamento on-line em configuração. Por enquanto, use uma chave de registro.')
         : info.canal === 'play' ? 'Cobrança recorrente pelo Google Play, renovada automaticamente. Cancele quando quiser em Play Store › Pagamentos e assinaturas.'
-        : 'Cobrança automática pelo Mercado Pago (cartão, Pix ou saldo). Cancele quando quiser em Mais › Assinatura.'}</p>`;
+        : ''}</p>${direto ? `<p class="lg-h pl-dica">${modoPag === 'pix' ? DICA_PIX : DICA_CARTAO}</p>` : ''}</div>`;
   }
 
   /* administração (somente admin; o banco confere de novo) */

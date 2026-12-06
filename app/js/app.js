@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const PLAYC = window.PP_CANAL === 'play';
-const APP = { nome: 'Painel de Pregões', v: '1.6.3', build: '2026.12.06', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.5', termosData: '06/12/2026' };
+const APP = { nome: 'Painel de Pregões', v: '1.6.4', build: '2026.12.06', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.5', termosData: '06/12/2026' };
 const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD;
 const NUVEM = !!(C && C.enabled);
 
