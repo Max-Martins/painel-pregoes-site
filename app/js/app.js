@@ -1,0 +1,866 @@
+/* Painel de Pregões — app Android
+   © 2026 Max Lânio Martins Marinho. Todos os direitos reservados.
+   Uso licenciado aos assinantes, conforme os Termos de Licença de Uso. */
+(function () {
+'use strict';
+const PLAYC = window.PP_CANAL === 'play';
+const APP = { nome: 'Painel de Pregões', v: '1.6.3', build: '2026.12.06', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.5', termosData: '06/12/2026' };
+const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD;
+const NUVEM = !!(C && C.enabled);
+
+/* ---------- utilidades ---------- */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const brl = v => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const cmp = v => v >= 1e9 ? 'R$ ' + (v / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' bi' : v >= 1e6 ? 'R$ ' + (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mi' : v >= 1e3 ? 'R$ ' + (v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' mil' : brl(v);
+const dd = s => s ? new Date(s.length === 10 ? s + 'T12:00' : s) : null;
+const fd = s => s ? dd(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '—';
+const ft = s => s ? s.slice(11, 16) : '';
+const fdt = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ' + s.slice(11, 16) : '';
+const WK = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const store = {
+  get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('op'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('op'), 2800); };
+const SVG = (p, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const IC = {
+  back: '<path d="m15 6-6 6 6 6"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', chev: '<path d="m9 6 6 6-6 6"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  org: '<path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6"/>', pt: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/>',
+  par: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  imp: '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/>', exp: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>',
+  cpy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>', bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/>',
+  bak: '<path d="M4 7h16v13H4zM9 3h6v4H9zM12 11v5m-2.5-2.5L12 16l2.5-2.5"/>', rst: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', link: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
+  shield: '<path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/>',
+  cloud: '<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/>', key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  out: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>'
+};
+
+/* ---------- regras de negócio ---------- */
+const STS = ['A analisar', 'Em análise', 'Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa', 'Habilitação', 'Recurso', 'Homologado', 'Não participar', 'Suspenso', 'Revogado/Anulado'];
+const stc = s => !s ? '' : ['Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa', 'Habilitação'].includes(s) ? 's1' : s === 'Homologado' ? 's2' : ['Não participar', 'Revogado/Anulado'].includes(s) ? 's3' : ['Recurso', 'Suspenso'].includes(s) ? 's4' : '';
+const SKIP = ['Não participar', 'Revogado/Anulado', 'Suspenso'];
+/* todas as 27 UFs do Brasil — SP primeiro, depois em ordem alfabética */
+const UFN = { SP: 'São Paulo', AC: 'Acre', AL: 'Alagoas', AM: 'Amazonas', AP: 'Amapá', BA: 'Bahia', CE: 'Ceará', DF: 'Distrito Federal', ES: 'Espírito Santo', GO: 'Goiás', MA: 'Maranhão', MG: 'Minas Gerais', MS: 'Mato Grosso do Sul', MT: 'Mato Grosso', PA: 'Pará', PB: 'Paraíba', PE: 'Pernambuco', PI: 'Piauí', PR: 'Paraná', RJ: 'Rio de Janeiro', RN: 'Rio Grande do Norte', RO: 'Rondônia', RR: 'Roraima', RS: 'Rio Grande do Sul', SC: 'Santa Catarina', SE: 'Sergipe', TO: 'Tocantins' };
+const UFS = Object.keys(UFN);
+const META0 = { periodo: '30/11/2026 a 30/12/2026', gerado: '26/11/2026 14:21', origem: 'embutido' };
+
+let saved = store.get('pp-data', null);
+let D = saved && Array.isArray(saved.D) ? saved.D : (window.PREGOES_DATA || []);
+let meta = saved && saved.meta ? saved.meta : { ...META0 };
+let ED = store.get('pp-ed', null) || store.get('pregoes-ed-local', {}) || {};
+let FAV = store.get('pp-fav', {});
+let CFG = Object.assign({ on: false, hrs: [24, 2], sts: ['Em análise', 'Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa'], fav: true, exact: false }, store.get('pp-cfg', {}));
+const S = { view: 'painel', grp: (g => UFN[g] ? g : '')(store.get('pp-grp', '')), Q: { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: 'df' }, det: null, dirty: false };
+
+const key = r => r.ctl || r.n + '|' + r.org;
+const ed = r => Object.assign({ st: r.st || '', vn: r.vn || '', obs: r.obs || '' }, ED[key(r)] || {});
+const isFav = r => !!FAV[key(r)];
+const marc = r => { const e = ed(r); return e.st || e.vn || (e.obs || '').trim(); };
+const saveEd = () => store.set('pp-ed', ED);
+const now = () => new Date();
+const startToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const past = r => r.df && dd(r.df) < now();
+const msLeft = r => dd(r.df) - now();
+const cdTxt = ms => {
+  if (ms <= 0) return 'Encerrado';
+  const m = Math.floor(ms / 6e4), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60;
+  return d ? `${d}d ${h}h ${String(mm).padStart(2, '0')}min` : h ? `${h}h ${String(mm).padStart(2, '0')}min` : `${mm} min`;
+};
+const cdCls = ms => ms <= 0 ? 'p' : ms < 36e5 ? 'r' : ms < 864e5 ? 'w' : '';
+const scope = () => D.filter(r => !S.grp || r.uf === S.grp);
+const count = (a, f) => { const m = new Map; a.forEach(r => { const k = f(r) || '—'; m.set(k, (m.get(k) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]); };
+const bars = (rows, fmt = x => x) => { const mx = Math.max(...rows.map(r => r[1]), 1); return `<div class="rows">${rows.map(([k, v]) => `<div class="row"><span title="${esc(k)}">${esc(k)}</span><div class="br"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></div><b>${esc(fmt(v))}</b></div>`).join('')}</div>`; };
+const pill = r => { const e = ed(r); return (e.st ? `<span class="pill ${stc(e.st)}">${esc(e.st)}</span>` : '') + (e.vn ? `<span class="pill ${e.vn === 'Vencido' ? 'v' : 'nv'}">${esc(e.vn)}</span>` : ''); };
+const seg = () => {
+  const n = {}; D.forEach(r => { n[r.uf] = (n[r.uf] || 0) + 1; });
+  return `<div class="seg ufs" role="tablist" aria-label="Filtrar por UF"><button data-grp="" class="${S.grp ? '' : 'on'}">Todas<i>${D.length}</i></button>${UFS.map(u => `<button data-grp="${u}" title="${UFN[u]}" class="${S.grp === u ? 'on' : ''}${n[u] ? '' : ' z'}">${u}${n[u] ? `<i>${n[u]}</i>` : ''}</button>`).join('')}</div>`;
+};
+const sig = () => `<div class="sig">© 2026 ${esc(APP.titular)} · <b>Max Marinho</b><br>${esc(APP.nome)} ${esc(APP.ed)} v${APP.v}</div>`;
+const top = (t, sub, backTo) => `<div class="top">${backTo ? `<button class="back" data-go="${backTo}" aria-label="Voltar">${SVG(IC.back)}</button>` : ''}<h1>${t}${sub ? `<span class="sub">${sub}</span>` : ''}</h1></div>`;
+
+const primeiroNome = () => { const n = NUVEM && C.user ? C.nome() : ''; const p = String(n || '').trim().split(/[\s._-]+/)[0] || ''; return p ? p.charAt(0).toUpperCase() + p.slice(1) : ''; };
+const iniciais = () => { if (!(NUVEM && C.user && C.nome())) return '•'; const p = String(C.nome()).trim().split(/[\s._-]+/).filter(Boolean); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
+
+/* próximo encerramento */
+function nextOne() {
+  const fut = D.filter(r => r.df && !SKIP.includes(ed(r).st) && dd(r.df) > now()).sort((a, b) => a.df.localeCompare(b.df));
+  return { r: fut[0], fut };
+}
+function heroHTML() {
+  const { r, fut } = nextOne();
+  if (!r) return `<button class="hero" data-go="agenda"><small>Próximo encerramento</small><span class="cd">—</span><p>Nenhum encerramento futuro na lista. Importe uma planilha atualizada em Mais › Importar.</p></button>`;
+  const ms = msLeft(r), t0 = startToday(), day = o => { const a = new Date(t0); a.setDate(a.getDate() + o); const b = new Date(a); b.setDate(b.getDate() + 1); return fut.filter(x => { const y = dd(x.df); return y >= a && y < b; }).length; };
+  const h0 = day(0), h1 = day(1), n7 = fut.filter(x => msLeft(x) < 6048e5).length, same = fut.filter(x => x.df === r.df).length;
+  const ct = [h0 ? `Hoje: ${h0}` : '', h1 ? `Amanhã: ${h1}` : '', same > 1 ? `${same} no mesmo horário` : '', `${n7} em 7 dias`].filter(Boolean).join(' · ');
+  return `<button class="hero" data-k="${esc(key(r))}"><small>Próximo encerramento</small><span class="cd ${cdCls(ms)}" id="heroCd">${cdTxt(ms)}</span><p>${fd(r.df)} às ${ft(r.df)} · ${esc(r.n)} · ${esc(r.org)} (${esc(r.uf)})</p><em>${esc(ct)}</em></button>`;
+}
+
+/* ---------- telas ---------- */
+function vPainel() {
+  const a = scope(), fut = a.filter(r => !past(r)), tot = a.reduce((s, r) => s + (r.val || 0), 0), org = new Set(a.map(r => r.org)).size;
+  const sem = a.filter(r => { const m = msLeft(r); return m > 0 && m <= 7 * 864e5; }).length, semst = a.filter(r => !ed(r).st).length, part = a.filter(r => stc(ed(r).st) === 's1').length, favs = a.filter(isFav).length;
+  // dias: do primeiro ao último encerramento (máx. 62)
+  const ds = a.map(r => r.df.slice(0, 10)).sort(), t0 = startToday();
+  let days = [];
+  if (ds.length) { const s0 = dd(ds[0]), s1 = dd(ds[ds.length - 1]); for (let d = new Date(s0); d <= s1 && days.length < 62; d.setDate(d.getDate() + 1)) days.push(new Date(d)); }
+  const byDay = days.map(d => { const k = ymd(d); return a.filter(r => r.df.slice(0, 10) === k).length; });
+  const mx = Math.max(...byDay, 1), pk = byDay.indexOf(mx);
+  const topv = [...a].sort((x, y) => y.val - x.val).slice(0, 6);
+  return `<div class="top"><div class="brand"><div class="logo">${SVG(IC.shield, 20)}</div><div><b>PREGÕES</b><h1>${primeiroNome() ? `Olá, ${esc(primeiroNome())}` : 'Olá'}</h1></div></div><div class="av">${esc(iniciais())}</div></div>
+  ${seg()}${heroHTML()}
+  <div class="kp">
+   <div><small>Oportunidades</small><b>${a.length}</b><em>${fut.length} em aberto</em></div>
+   <div><small>Valor estimado</small><b>${cmp(tot)}</b><em>soma bruta</em></div>
+   <div class="urg"><small>Encerram em 7 dias</small><b>${sem}</b><em>a partir de agora</em></div>
+   <div><small>Sem situação</small><b>${semst}</b><em>${part} em participação</em></div>
+   <div><small>Órgãos</small><b>${org}</b><em>compradores</em></div>
+   <div><small>Favoritos</small><b>${favs}</b><em>marcados com ★</em></div>
+  </div>
+  <div class="card"><h2>Encerramentos por dia<small>${days.length ? `pico ${days[pk].toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} · ${mx}` : ''}</small></h2>
+   <div class="days">${byDay.map((n, i) => { const d = days[i]; return `<button data-day="${ymd(d)}" class="${ymd(d) === ymd(t0) ? 'today' : ''}" aria-label="${d.toLocaleDateString('pt-BR')}: ${n}"><em>${n || ''}</em><i class="${n ? '' : 'z'}" style="height:${(n / mx * 78).toFixed(1)}%"></i><span class="${d.getDay() === 1 ? 'wk' : ''}">${d.getDate()}</span></button>`; }).join('') || '<div class="empty">Sem dados</div>'}</div></div>
+  <div class="card"><h2>Por UF</h2>${bars(count(a, r => r.uf))}</div>
+  <div class="card"><h2>Por modalidade</h2>${bars(count(a, r => r.mod).slice(0, 6))}</div>
+  <div class="card"><h2>Maiores valores<small>confira se é do segmento</small></h2><div class="list">${topv.map(r => `<button class="oc" data-k="${esc(key(r))}" style="width:100%;text-align:left"><h3>${esc(r.org)}</h3><p>${fd(r.df)} · ${esc(r.uf)} · ${esc(r.obj.slice(0, 70))}${r.obj.length > 70 ? '…' : ''}</p><b>${cmp(r.val)}</b></button>`).join('')}</div></div>
+  ${sig()}`;
+}
+
+function filt() {
+  const Q = S.Q, q = norm(Q.q);
+  const r = scope().filter(r => (Q.past || !past(r)) && (!Q.uf || r.uf === Q.uf) && (!Q.mod || r.mod === Q.mod) && (!Q.fav || isFav(r)) &&
+    (!Q.st || (Q.st === '—' ? !ed(r).st : ed(r).st === Q.st)) &&
+    (!q || norm(r.n + ' ' + r.org + ' ' + r.obj + ' ' + r.mu + ' ' + r.tm + ' ' + r.pa + ' ' + ed(r).obs).includes(q)));
+  return Q.sort === 'val' ? r.sort((a, b) => b.val - a.val) : Q.sort === 'org' ? r.sort((a, b) => a.org.localeCompare(b.org)) : r.sort((a, b) => a.df.localeCompare(b.df));
+}
+function card(r) {
+  const d = dd(r.df), ms = msLeft(r), u = ms > 0 && ms < 3 * 864e5;
+  return `<button class="pc" data-k="${esc(key(r))}"><div class="dtb${u ? ' u' : ''}${ms <= 0 ? ' p' : ''}"><small>${WK[d.getDay()]}</small><b>${String(d.getDate()).padStart(2, '0')}</b><small>${MES[d.getMonth()]}</small><time>${ft(r.df)}</time></div>
+  <div><div class="h">${isFav(r) ? `<span class="fav">★</span>` : ''}<span>${esc(r.n)}</span><span>·</span><span>${esc(r.uf)}</span><span>·</span><span>${esc(r.mod.replace('Pregão - ', 'Pregão '))}</span></div>
+  <div class="o">${esc(r.org)}</div><div class="ob">${esc(r.obj)}</div>
+  <div class="ft">${pill(r)}<span class="v">${r.val ? cmp(r.val) : '—'}</span></div></div></button>`;
+}
+function chipsHTML() {
+  const a = scope(), Q = S.Q;
+  const sel = (id, label, opts, val) => `<label class="chip${val ? ' on' : ''}">${esc(val ? (opts.find(o => o[0] === val) || [0, val])[1] : label)} ▾<select id="${id}" aria-label="${label}"><option value="">${label}: todas</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const ufs = [...new Set(a.map(r => r.uf))].sort().map(u => [u, u]), mods = [...new Set(a.map(r => r.mod))].sort().map(m => [m, m]);
+  const sts = [['—', 'Sem situação'], ...STS.map(s => [s, s])];
+  const sorts = [['df', 'Encerramento'], ['val', 'Maior valor'], ['org', 'Órgão A–Z']];
+  const any = Q.uf || Q.mod || Q.st || Q.fav || Q.past || Q.q;
+  return `<button class="chip${Q.fav ? ' on' : ''}" data-act="fav">★ Favoritos</button>
+   ${S.grp ? '' : sel('fuf', 'UF', ufs, Q.uf)}${sel('fmod', 'Modalidade', mods, Q.mod)}${sel('fst', 'Situação', sts, Q.st)}
+   <label class="chip on">⇅ ${esc(sorts.find(s => s[0] === Q.sort)[1])}<select id="fsort" aria-label="Ordenar">${sorts.map(([v, t]) => `<option value="${v}"${v === Q.sort ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+   <button class="chip${Q.past ? ' on' : ''}" data-act="past">Encerrados</button>
+   ${any ? '<button class="chip" data-act="clear">Limpar</button>' : ''}`;
+}
+function vProcessos() {
+  const t = S.grp ? UFN[S.grp] : 'Processos';
+  return `${top(t, 'toque num processo para ver detalhes e marcar a situação')}${seg()}
+  <div class="srch">${SVG(IC.search, 18)}<input id="q" type="search" placeholder="Órgão, objeto, município, nº…" value="${esc(S.Q.q)}" autocomplete="off" enterkeyhint="search">${S.Q.q ? `<button data-act="qx" aria-label="Limpar busca">${SVG(IC.x, 18)}</button>` : ''}</div>
+  <div class="chips" id="chips">${chipsHTML()}</div><div class="cnt" id="cnt"></div><div class="list" id="plist"></div>${sig()}`;
+}
+function renderList() {
+  const f = filt(), tot = scope().length, el = $('#plist');
+  if (!el) return;
+  $('#cnt').textContent = `${f.length} de ${tot} processos${S.Q.past ? '' : ' em aberto'}`;
+  el.innerHTML = f.map(card).join('') || '<div class="empty">Nenhum processo com esses filtros.</div>';
+  $('#chips').innerHTML = chipsHTML();
+}
+
+function vAgenda() {
+  const all = [...scope()].sort((a, b) => a.df.localeCompare(b.df)), t0 = ymd(startToday());
+  let a = all.filter(r => r.df.slice(0, 10) >= t0); const showPast = !a.length; if (showPast) a = all;
+  const m = new Map; a.forEach(r => { const k = r.df.slice(0, 10); (m.get(k) || m.set(k, []).get(k)).push(r); });
+  return `${top('Agenda', 'data e hora final para envio da proposta')}${seg()}
+  <div class="strip">${[...m].map(([k, rs]) => { const d = dd(k); return `<button data-jump="${k}" class="${k === t0 ? 'today' : ''}"><small>${WK[d.getDay()]}</small><b>${d.getDate()}</b><i>${rs.length}</i></button>`; }).join('')}</div>
+  ${showPast && a.length ? '<p class="cnt">Todos os encerramentos desta lista já passaram.</p>' : ''}
+  <div class="ag">${[...m].map(([k, rs]) => { const d = dd(k); return `<section id="d${k}"><div class="dh"><h3>${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}</h3><small>${WK[d.getDay()]}${k === t0 ? ' · hoje' : ''} · ${rs.length} processo${rs.length > 1 ? 's' : ''}</small></div><ul>${rs.map(r => `<li data-k="${esc(key(r))}"><time>${ft(r.df)}</time><div><b>${isFav(r) ? '★ ' : ''}${esc(r.org)}</b> <span class="og" style="color:var(--dim);font-size:12px">· ${esc(r.uf)} · ${esc(r.n)}</span><p>${esc(r.obj)}</p>${pill(r)}</div></li>`).join('')}</ul></section>`; }).join('') || '<div class="empty">Nenhum processo.</div>'}</div>${sig()}`;
+}
+
+function vMais() {
+  const it = (act, ic, t, s) => `<button data-act="${act}"><span class="mi">${SVG(IC[ic], 19)}</span><span class="mt2"><b>${t}</b><small>${s}</small></span><span class="chev">${SVG(IC.chev, 16)}</span></button>`;
+  const nMarc = D.filter(marc).length;
+  return `${top('Mais', `${D.length} processos · período ${esc(meta.periodo)}`)}
+  <div class="lab">Análises</div><div class="menu">
+   ${it('v:orgaos', 'org', 'Órgãos compradores', 'quem compra mais no período')}
+   ${it('v:portais', 'pt', 'Portais e modo de disputa', 'onde acontece cada certame')}
+   ${it('v:parametros', 'par', 'Parâmetros da captação', 'como a lista foi gerada')}</div>
+  <div class="lab">Dados</div><div class="menu">
+   ${it('import', 'imp', 'Importar planilha', 'RELATORIO_PREGOES_…xlsx (aba “Detalhes”)')}
+   ${it('export', 'exp', 'Exportar relatório', 'PDF, Excel, Word, CSV ou HTML')}
+   ${it('copy', 'cpy', 'Copiar tabela', 'para colar no Excel')}
+   ${it('backup', 'bak', 'Backup das marcações', `${nMarc} processo${nMarc === 1 ? '' : 's'} com situação ou observação`)}
+   ${it('restore', 'rst', 'Restaurar backup', 'arquivo .json gerado pelo app ou pelo painel')}
+   ${!NUVEM && meta.origem === 'importado' ? it('reset', 'rst', 'Voltar aos dados originais', 'descarta a planilha importada') : ''}</div>
+  ${NUVEM && C.user ? `<div class="lab">Conta e nuvem</div><div class="menu">
+   ${it('csync', 'cloud', 'Sincronizar agora', `<span id="cloudSt">${esc(C.statusTxt())}</span>`)}
+   ${C.perfil && C.perfil.valido_ate ? it('crenew', 'tag', 'Assinatura', `válida até ${esc(new Date(C.perfil.valido_ate).toLocaleDateString('pt-BR'))} · ${PLAYC ? 'planos e pagamento' : 'planos, pagamento e chave'}`) : ''}
+   ${it('cnome', 'users', 'Seu nome', `${esc(C.nome() || '—')} · aparece em “Olá” no Painel`)}
+   ${it('cpass', 'key', 'Alterar senha', `${esc(C.email)}${C.isAdmin() ? ' · administrador' : ''}`)}
+   ${it('cout', 'out', 'Sair da conta', 'as marcações continuam salvas na nuvem')}
+   ${C.isAdmin() ? '' : it('cdel', 'x', 'Excluir conta', 'apaga sua conta e seus dados da nuvem')}</div>
+  ${C.isAdmin() ? `<div class="lab">Administração</div><div class="menu">
+   ${it('v:admin', 'users', 'Usuários e chaves de registro', 'gerar chaves, renovar, bloquear e montar a equipe')}</div>` : ''}` : ''}
+  <div class="lab">App</div><div class="menu">
+   ${it('v:lembretes', 'bell', 'Lembretes de prazo', CFG.on ? `ativos · ${CFG.hrs.map(h => h + 'h').join(', ')} antes` : 'desativados')}
+   ${it('v:sobre', 'info', 'Sobre e termos de uso', `versão ${APP.v} · ${APP.ed}`)}</div>${sig()}`;
+}
+
+function vOrgaos() {
+  const m = new Map; scope().forEach(r => { const o = m.get(r.org) || { n: 0, v: 0, uf: r.uf, mu: r.mu }; o.n++; o.v += r.val || 0; m.set(r.org, o); });
+  const l = [...m].sort((a, b) => b[1].n - a[1].n || b[1].v - a[1].v);
+  return `${top(`${l.length} órgãos`, 'ordenados por número de processos', 'mais')}${seg()}<div class="cards">${l.map(([k, o]) => `<div class="oc" data-org="${esc(k)}"><h3>${esc(k)}</h3><p>${esc(o.mu)} · ${esc(o.uf)} · ${o.n} processo${o.n > 1 ? 's' : ''}</p><b>${cmp(o.v)}</b></div>`).join('')}</div>${sig()}`;
+}
+function vPortais() {
+  const a = scope();
+  return `${top('Portais', 'confira cadastro e credenciamento em cada um', 'mais')}${seg()}<div class="card"><h2>Processos por portal</h2>${bars(count(a, r => r.pt))}</div><div class="card"><h2>Modo de disputa</h2>${bars(count(a, r => r.md))}</div><div class="card"><h2>Registro de preços (SRP)</h2>${bars(count(a, r => r.srp))}</div>${sig()}`;
+}
+function vParametros() {
+  const p = meta.origem === 'importado'
+    ? [['Origem', 'Planilha importada neste aparelho'], ['Arquivos', meta.arquivos || '—'], ['Janela de encerramento', meta.periodo], ['Importado em', meta.gerado], ['Registros', `${D.length} processos (SP ${D.filter(r => r.g === 'SP').length} · MG/GO/PR/SC/MS ${D.filter(r => r.g !== 'SP').length})`]]
+    : [['Janela de encerramento', meta.periodo], ['Gerado em', meta.gerado], ['Regra da janela', 'Início = data de execução + 3 dias; período fixo (janelaFixa) nesta rodada.'], ['Fonte', 'API de Consulta do PNCP — /v1/contratacoes/proposta (todas as modalidades com recebimento de propostas aberto).'], ['Portais cobertos', 'Todos que publicam no PNCP (Lei 14.133/2021, arts. 54 e 174): Compras.gov.br, BLL, BNC, Portal de Compras Públicas, BBMNET etc.'], ['Registros lidos', '13.602 no PNCP; 11.662 dentro da janela'], ['Selecionados', '274 pelos filtros Effecti (SP 114 · MG/GO/PR/SC/MS 160)'], ['Aviso', 'Triagem por IA incompleta: os 10 lotes falharam por limite de uso. Todos os processos estão como NAO_AVALIADO.']];
+  if (meta.origem === 'nuvem') p.splice(0, p.length, ['Origem', 'Nuvem da equipe (Supabase), atualizada em tempo real'], ['Captação', meta.fonte || '—'], ['Janela de encerramento', meta.periodo || '—'], ['Gerado em', meta.gerado || '—'], ['Arquivos', meta.arquivos || '—'], ['Registros', `${D.length} processos (SP ${D.filter(r => r.g === 'SP').length} · MG/GO/PR/SC/MS ${D.filter(r => r.g !== 'SP').length})`]);
+  p.push(['Marcações', NUVEM && C.user ? 'Situação, resultado e observações são da equipe e sincronizam em tempo real entre todos os aparelhos. Favoritos ★ são de cada usuário. Sem internet, as alterações ficam guardadas e são enviadas quando a conexão voltar.' : 'Situações, resultados, observações e favoritos ficam salvos neste aparelho. Use “Backup das marcações” para guardar ou levar a outro aparelho.']);
+  return `${top('Parâmetros', 'rastreabilidade da captação', 'mais')}<div class="card"><dl class="par">${p.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div>${sig()}`;
+}
+function vLembretes() {
+  const H = [72, 48, 24, 6, 2, 1], ACT = ['A analisar', 'Em análise', 'Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa', 'Habilitação'];
+  const n = reminderList().length;
+  return `${top('Lembretes', 'avisos no celular antes do encerramento', 'mais')}
+  <div class="card">
+   <label class="sw"><div><b>Lembretes de prazo</b><small>${N.notif.available ? (CFG.on ? `${n} aviso${n === 1 ? '' : 's'} programado${n === 1 ? '' : 's'}` : 'desativados') : 'disponível no app instalado no Android'}</small></div><input type="checkbox" class="tg" id="cOn" ${CFG.on ? 'checked' : ''}></label>
+   <label class="sw"><div><b>Incluir favoritos ★</b><small>avisa mesmo sem situação marcada</small></div><input type="checkbox" class="tg" id="cFav" ${CFG.fav ? 'checked' : ''}></label>
+   <label class="sw"><div><b>Horário exato</b><small>pede a permissão “Alarmes e lembretes” do Android</small></div><input type="checkbox" class="tg" id="cEx" ${CFG.exact ? 'checked' : ''}></label>
+  </div>
+  <div class="card"><h2>Antecedência</h2><div class="pk" id="pkH">${H.map(h => `<button data-h="${h}" class="${CFG.hrs.includes(h) ? 'on' : ''}">${h >= 24 ? h / 24 + (h === 24 ? ' dia' : ' dias') : h + 'h'} antes</button>`).join('')}</div></div>
+  <div class="card"><h2>Avisar quando a situação for</h2><div class="pk" id="pkS">${ACT.map(s => `<button data-s="${esc(s)}" class="${CFG.sts.includes(s) ? 'on' : ''}">${esc(s)}</button>`).join('')}</div></div>
+  <button class="btn full mt" data-act="ntest">Enviar notificação de teste</button>
+  <p class="cnt" style="margin-top:12px">Os avisos usam a data e hora final da proposta cadastrada no PNCP. Confira sempre o prazo no portal oficial.</p>${sig()}`;
+}
+
+const TERMOS = [
+  ['Partes e aceitação', `Este documento é um acordo entre ${APP.titular} ("Titular") e a pessoa ou empresa que utiliza o ${APP.nome} ("Usuário"). Ao instalar, abrir ou usar o software, o Usuário declara que leu e aceita estes termos. Se não concordar, não utilize o software.`],
+  ['Titularidade', 'O software, incluindo código-fonte e código-objeto, interface, layout, textos, ícones e documentação, é obra intelectual protegida pela Lei nº 9.609/1998 (Lei do Software) e pela Lei nº 9.610/1998 (Lei de Direitos Autorais), de titularidade exclusiva do Titular. Esta licença não transfere ao Usuário nenhum direito de propriedade.'],
+  ['Licença concedida', `O Titular concede a cada assinante que ativar o software por período de teste, assinatura paga ou chave de registro licença de uso não exclusiva, intransferível, revogável e sem direito de sublicenciar, vinculada à sua conta (e-mail e senha), válida pelo prazo do teste ou da assinatura contratada.`],
+  ['Assinatura, pagamento e renovação', `A conta nova pode ter um período de teste gratuito, informado no cadastro. Depois dele, o acesso depende de assinatura paga ou de chave de registro. A assinatura é contratada no próprio app, nos planos mensal, trimestral, semestral ou anual, com os valores exibidos no momento da contratação, e cobrada de forma recorrente e automática ${PLAYC ? 'pelo Google Play, conforme os termos da Play Store' : 'pelo Mercado Pago, que processa o pagamento'}; o Titular não recebe nem armazena dados de cartão. Cada pagamento aprovado mantém o acesso pelo período do plano. O assinante pode cancelar a renovação a qualquer momento ${PLAYC ? 'em Play Store › Pagamentos e assinaturas' : 'em Mais › Assinatura'}; o acesso continua até o fim do período já pago. A conta e os dados podem ser excluídos a qualquer momento em Mais › Excluir conta. A chave de registro, fornecida pelo Titular, tem prazo próprio, contado da ativação ou somado ao prazo vigente, e só pode ser usada uma vez. Vencido o prazo, o acesso fica suspenso até a renovação; as marcações do assinante são preservadas. É proibido compartilhar a conta ou a chave com terceiros. Nas contratações feitas a distância, o assinante pode exercer o direito de arrependimento em até 7 dias, nos termos do art. 49 do Código de Defesa do Consumidor.`],
+  ['Restrições', 'Sem autorização prévia e por escrito do Titular, é proibido: (a) copiar, reproduzir ou distribuir o software, salvo uma cópia de segurança; (b) vender, alugar, emprestar, ceder ou disponibilizar o software a terceiros, inclusive como serviço; (c) modificar, traduzir, adaptar ou criar obras derivadas; (d) descompilar, fazer engenharia reversa ou desmontar o software, salvo nos casos permitidos em lei; (e) remover ou alterar avisos de direitos autorais, marcas ou créditos.'],
+  ['Dados e privacidade', 'Os dados de licitações exibidos vêm de fontes públicas, em especial o Portal Nacional de Contratações Públicas (PNCP), nos termos da Lei nº 14.133/2021. Quando a sincronização em nuvem está ativada, o nome, o e-mail de acesso, os dados da assinatura e as marcações (situação, resultado, observações e favoritos) são armazenados em servidor contratado pelo Titular (Supabase), acessível apenas ao próprio usuário, à sua equipe e ao Titular, com a finalidade exclusiva de prestar o serviço, sincronizar os aparelhos e controlar as assinaturas, nos termos da Lei nº 13.709/2018 (LGPD). Sem a nuvem, as marcações ficam somente no aparelho em uso. Em ambos os casos, cabe ao Usuário manter cópias por meio da exportação de relatórios ou do backup das marcações.'],
+  ['Isenção de garantias', 'O software é fornecido "no estado em que se encontra", sem garantia de funcionamento ininterrupto ou livre de erros. As informações exibidas e os lembretes não substituem a leitura integral do edital, do termo de referência e dos avisos oficiais. Datas, horários e condições devem sempre ser conferidos no portal oficial de cada contratação.'],
+  ['Limitação de responsabilidade', 'Na máxima extensão permitida pela lei, o Titular não responde por perda de prazo, desclassificação, inabilitação, lucros cessantes ou outros danos indiretos decorrentes do uso ou da impossibilidade de uso do software, inclusive falha na entrega de notificações, nem por falhas ou indisponibilidade das fontes públicas de dados.'],
+  ['Componentes de terceiros', 'O software inclui bibliotecas e fontes de código aberto, licenciadas por seus autores sob as licenças indicadas em "Avisos de terceiros". Para esses componentes, prevalecem as respectivas licenças.'],
+  ['Marcas', 'PNCP, Compras.gov.br, Microsoft, Excel, Word, Android, Effecti e demais nomes citados são marcas de seus respectivos titulares, mencionadas apenas para identificação, sem qualquer vínculo ou endosso.'],
+  ['Vigência e encerramento', 'Esta licença vigora enquanto o software for utilizado e se encerra automaticamente em caso de descumprimento destes termos ou por comunicação do Titular. Encerrada a licença, o Usuário deve deixar de usar o software e apagar as cópias.'],
+  ['Lei aplicável e foro', 'Estes termos são regidos pelas leis da República Federativa do Brasil. Fica eleito o foro do domicílio do Titular para dirimir questões deles decorrentes, salvo disposição legal em contrário.']
+];
+const TERC = [
+  ['Capacitor', '8', 'MIT', '© Ionic / Drifty Co.', 'Base do app Android e plugins nativos'],
+  ['supabase-js', '2.119.2', 'MIT', '© 2020 Supabase', 'Login e sincronização em nuvem'],
+  ['SheetJS Community Edition', '0.18.5', 'Apache License 2.0', '© 2012-presente SheetJS LLC', 'Leitura e geração de planilhas .xlsx'],
+  ['jsPDF', '2.5.1', 'MIT', '© 2010-2021 James Hall; © 2015-2021 yWorks GmbH', 'Geração de PDF'],
+  ['jsPDF-AutoTable', '3.8.2', 'MIT', '© 2014 Simon Bengtsson', 'Tabelas no PDF'],
+  ['JSZip', '3.10.1', 'MIT (ou GPL-3.0, à escolha)', '© 2009-2016 Stuart Knightley e outros', 'Geração do arquivo Word (.docx)'],
+  ['Fontes Outfit e Inter', '—', 'SIL Open Font License 1.1', '© seus respectivos autores', 'Tipografia (embutidas no app)']
+];
+const AVISO = 'Aviso: este programa de computador é protegido pela legislação de direitos autorais (Leis nº 9.609/1998 e nº 9.610/1998) e por tratados internacionais. A reprodução ou a distribuição não autorizada deste programa, ou de qualquer parte dele, pode resultar em sanções civis e criminais, nos termos do art. 12 da Lei nº 9.609/1998.';
+const tosKey = 'pregoes-termos-' + APP.termosV, tosOk = () => store.get(tosKey, 0) === 1;
+function vSobre() {
+  const row = (a, b) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`;
+  return `${top('Sobre', 'versão, direitos e termos de uso', 'mais')}
+  <div class="card"><div style="display:flex;gap:14px;align-items:center"><div class="brand"><div class="logo" style="width:56px;height:56px;border-radius:16px">${SVG(IC.shield, 30)}</div><div><h1 style="font-size:20px">${esc(APP.nome)}</h1><span class="sub" style="font-size:12.5px;color:var(--mut)">Versão ${APP.v} (build ${APP.build}) · ${APP.ed}</span></div></div></div>
+   <p style="margin:14px 0 10px;font-size:14px">© 2026 ${esc(APP.titular)}. Todos os direitos reservados.</p>
+   <dl class="par">${row('Licenciado para', NUVEM && C.perfil && C.perfil.valido_ate ? `${C.nome()} — assinatura pessoal, válida até ${new Date(C.perfil.valido_ate).toLocaleDateString('pt-BR')}` : 'Assinante — conforme o plano contratado')}${row('Autor e desenvolvedor', APP.titular + ' (Max Marinho)')}${row('Dados carregados', `${D.length} processos · período ${meta.periodo} · ${meta.origem === 'importado' ? 'importado em' : 'gerado em'} ${meta.gerado}`)}${row('Fonte dos dados', 'PNCP — Portal Nacional de Contratações Públicas (dados públicos, Lei nº 14.133/2021)')}${row('Armazenamento', NUVEM && C.user ? `Nuvem da equipe, em tempo real · ${C.email}` : 'Marcações salvas só neste aparelho')}${row('Termos de licença', `Versão ${APP.termosV}, de ${APP.termosData} · ${tosOk() ? 'aceitos neste aparelho' : 'ainda não aceitos'}`)}</dl>
+   ${(window.PP_CONFIG || {}).privacidadeUrl ? `<div class="btns mt"><button class="btn" data-url="${esc(window.PP_CONFIG.privacidadeUrl)}">Política de privacidade</button><button class="btn" data-url="${esc(window.PP_CONFIG.excluirContaUrl || window.PP_CONFIG.privacidadeUrl)}">Excluir conta (web)</button></div>` : ''}
+   <p class="lg">${esc(AVISO)}</p></div>
+  <div class="card"><h2>Termos de Licença de Uso<small>v${APP.termosV} · ${APP.termosData}</small></h2><ol class="tl2">${TERMOS.map(([t, x]) => `<li><b>${esc(t)}.</b> ${esc(x)}</li>`).join('')}</ol><div class="btns mt"><button class="btn" data-act="tcopy">Copiar termos</button>${tosOk() ? '<span></span>' : '<button class="btn pri" data-act="taccept">Aceitar</button>'}</div></div>
+  <div class="card"><h2>Avisos de terceiros</h2><dl class="par">${TERC.map(r => `<dt>${esc(r[0])} ${esc(r[1])} · ${esc(r[2])}</dt><dd>${esc(r[4])} — ${esc(r[3])}</dd>`).join('')}</dl></div>${sig()}`;
+}
+
+const V = { painel: vPainel, processos: vProcessos, agenda: vAgenda, mais: vMais, orgaos: vOrgaos, portais: vPortais, parametros: vParametros, lembretes: vLembretes, sobre: vSobre, admin: vAdmin };
+const SUB = ['orgaos', 'portais', 'parametros', 'lembretes', 'sobre', 'admin'];
+const TAB = v => SUB.includes(v) ? 'mais' : v;
+
+function render(keepScroll) {
+  const y = window.scrollY;
+  $('#app').innerHTML = (V[S.view] || vPainel)();
+  if (S.view === 'processos') renderList();
+  if (S.view === 'admin') admCarregar();
+  const on = document.querySelector('.ufs button.on'); if (on && on.dataset.grp) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB(S.view)));
+  dot();
+  if (keepScroll) window.scrollTo(0, y);
+  S.dirty = false;
+}
+function go(v, opt = {}) {
+  if (!V[v]) v = 'painel';
+  const same = v === S.view;
+  S.view = v;
+  if (!opt.noHist && !same) history.pushState({ v }, '', '#' + v);
+  render();
+  if (!opt.keep) window.scrollTo(0, 0);
+}
+function dot() {
+  const t0 = ymd(startToday()), n = D.filter(r => r.df.slice(0, 10) === t0 && !past(r) && !SKIP.includes(ed(r).st)).length, e = $('#agDot');
+  e.textContent = n; e.classList.toggle('hide', !n);
+}
+
+/* ---------- detalhe ---------- */
+function openDet(k) {
+  const r = D.find(x => key(x) === k); if (!r) { toast('Processo não encontrado nesta lista'); return; }
+  S.det = k; const e = ed(r), ms = msLeft(r);
+  const row = (a, b) => b ? `<dt>${a}</dt><dd>${esc(b)}</dd>` : '';
+  const dt = s => s && dd(s).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  $('#detPn').innerHTML = `<div class="grab"><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button><span class="sp"></span><button class="ib${isFav(r) ? ' on' : ''}" data-act="dfav" aria-label="Favorito">${SVG(IC.star)}</button><button class="ib" data-act="dshare" aria-label="Compartilhar">${SVG(IC.share)}</button></div>
+  <span class="pill">${esc(r.mod)} · ${esc(r.uf)}</span>
+  <h2>${esc(r.org)}</h2><div class="og">${esc(r.un)} · ${esc(r.mu)}</div>
+  <div class="cdl ${cdCls(ms)}" id="detCd">${ms > 0 ? 'Encerra em' : ''} <b>${cdTxt(ms)}</b> <span class="og">${fd(r.df)} às ${ft(r.df)}</span></div>
+  <p class="obj">${esc(r.obj)}</p>
+  <div class="sect"><h3>Situação <span class="saved" id="svd">salvo</span></h3><div class="stg" id="dst">${STS.map(s => `<button data-st="${esc(s)}" class="${stc(s)}${s === e.st ? ' on' : ''}">${esc(s)}</button>`).join('')}</div></div>
+  <div class="sect"><h3>Resultado</h3><div class="stg" id="dvn">${['Vencido', 'Não Vencido'].map(s => `<button data-vn="${s}" class="${s === 'Vencido' ? 's2' : 's3'}${s === e.vn ? ' on' : ''}">${s}</button>`).join('')}</div></div>
+  <div class="sect"><h3>Observações</h3><textarea id="dob" rows="4" placeholder="Marca/modelo ofertado, preço, pendências de habilitação…">${esc(e.obs)}</textarea></div>
+  <div class="sect"><dl class="kv">${row('Encerramento', dt(r.df))}${row('Abertura', dt(r.ab))}${row('Processo', r.n)}${row('Proc. administrativo', r.pa)}${row('Valor estimado', r.val ? brl(r.val) : '')}${row('Modo de disputa', r.md)}${row('SRP', r.srp)}${row('Portal', r.pt)}${PLAYC ? '' : row('Termos Effecti', r.tm)}${row('Relevância (IA)', r.rel)}${row('Exclusividade ME/EPP', r.me)}${row('Situação no PNCP', r.sit)}${PLAYC ? '' : row('Pasta local', r.dir)}${row('Nº controle PNCP', r.ctl)}</dl></div>
+  <div class="lk">${r.lp ? `<button class="btn pri" data-url="${esc(r.lp)}">${SVG(IC.link, 18)} Abrir no PNCP</button>` : ''}${r.ld && r.ld !== '—' ? `<button class="btn" data-url="${esc(r.ld)}">${SVG(IC.link, 18)} Portal de disputa</button>` : ''}</div>
+  <p class="cnt" style="margin-top:16px;text-align:center">Confira datas e condições no portal oficial antes de agir.</p>`;
+  $('#det').classList.add('op'); $('#detPn').scrollTop = 0;
+  if (!history.state || history.state.sheet !== 'det') history.pushState({ v: S.view, sheet: 'det' }, '', location.hash);
+}
+function setEd(patch) {
+  const r = D.find(x => key(x) === S.det); if (!r) return;
+  const k = S.det, cur = ed(r); ED[k] = { st: cur.st, vn: cur.vn, obs: cur.obs, ...patch };
+  if (!ED[k].st && !ED[k].vn && !ED[k].obs) delete ED[k];
+  saveEd(); S.dirty = true;
+  if (NUVEM) C.pushMarc(k, ED[k]);
+  const s = $('#svd'); if (s) { s.classList.add('on'); clearTimeout(s._t); s._t = setTimeout(() => s.classList.remove('on'), 1200); }
+  if ('st' in patch) scheduleSoon();
+}
+function closeSheets(fromPop) {
+  const open = [...document.querySelectorAll('.sheet.op')];
+  if (!open.length) return false;
+  open.forEach(s => s.classList.remove('op'));
+  if (open.some(s => s.id === 'det')) { S.det = null; if (S.dirty) render(true); }
+  if (!fromPop && history.state && history.state.sheet) history.back();
+  return true;
+}
+
+/* ---------- exportação ---------- */
+const escLbl = { todos: 'Todos os processos', marcados: 'Processos com situação, resultado ou observação', filtro: 'Filtro atual da tela Processos', fav: 'Favoritos' };
+function rowsFor(w) {
+  const base = w === 'filtro' ? filt() : w === 'marcados' ? D.filter(marc) : w === 'fav' ? D.filter(isFav) : D;
+  return [...base].sort((a, b) => a.df.localeCompare(b.df) || a.org.localeCompare(b.org)).map(r => { const e = ed(r); return [fdt(r.df), r.n, r.org, r.uf, r.obj, e.st || '—', e.vn || '—', (e.obs || '').trim()]; });
+}
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}_${p(d.getHours())}h${p(d.getMinutes())}`; };
+function openExp() {
+  const opt = (v, t, n, c) => `<label><input type="radio" name="esc" value="${v}"${c ? ' checked' : ''}> ${t} <em>${n}</em></label>`;
+  $('#expPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Exportar relatório</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0">Data e hora do certame, nº do processo, órgão, UF, objeto, situação, resultado e observações. O arquivo abre a tela de compartilhar (Drive, WhatsApp, e-mail, Arquivos).</p>
+  <div class="opt">${opt('todos', 'Todos', D.length, 1)}${opt('marcados', 'Com situação ou observação', D.filter(marc).length)}${opt('fav', 'Favoritos ★', D.filter(isFav).length)}${opt('filtro', 'Filtro atual de Processos', filt().length)}</div>
+  <div class="fmt"><button data-f="pdf"><b>PDF</b><small>para imprimir ou enviar</small></button><button data-f="xlsx"><b>Excel</b><small>.xlsx com filtro</small></button><button data-f="docx"><b>Word</b><small>.docx editável</small></button><button data-f="csv"><b>CSV</b><small>separado por ;</small></button><button data-f="html" style="grid-column:1/-1"><b>HTML</b><small>página do relatório</small></button></div>
+  <p class="msg" id="exMsg" role="status"></p>`;
+  $('#exp').classList.add('op');
+  history.pushState({ v: S.view, sheet: 'exp' }, '', location.hash);
+}
+async function doExport(f) {
+  const w = document.querySelector('input[name=esc]:checked').value, R = rowsFor(w), msg = $('#exMsg');
+  if (!R.length) { msg.textContent = 'Nenhum processo nessa seleção.'; return; }
+  const info = `${escLbl[w]} · ${R.length} processos · período ${meta.periodo} · emitido em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
+  const bs = [...document.querySelectorAll('#expPn [data-f]')]; bs.forEach(b => b.disabled = true); msg.textContent = 'Gerando arquivo…';
+  try {
+    const data = await X.build(f, R, info), fn = `Relatorio_Situacao_Processos_${stamp()}.${f}`;
+    const r = await N.saveShare(fn, data, 'Relatório de situação dos processos');
+    msg.textContent = r === 'cancelled' ? 'Envio cancelado. O arquivo foi gerado.' : r === 'shared' ? 'Arquivo gerado e compartilhado.' : 'Arquivo salvo em Downloads.';
+  } catch (err) {
+    msg.textContent = err && err.message === 'lib' ? 'Não foi possível carregar o gerador do arquivo.' : 'Não foi possível gerar o arquivo (' + (err && (err.message || err)) + ').';
+  } finally { bs.forEach(b => b.disabled = false); }
+}
+
+/* ---------- importação de planilha ---------- */
+const H = { 'Data Final da Proposta': 'df', 'Abertura das Propostas': 'ab', 'Número do Processo': 'n', 'Nº Processo Administrativo': 'pa', 'UF': 'uf', 'Município': 'mu', 'Nome do Órgão': 'org', 'Unidade Compradora': 'un', 'Modalidade': 'mod', 'Modo de Disputa': 'md', 'SRP': 'srp', 'Portal': 'pt', 'Valor Estimado (R$)': 'val', 'Objeto': 'obj', 'Termos Effecti encontrados': 'tm', 'Relevância (IA)': 'rel', 'Exclusividade ME/EPP': 'me', 'Situação no PNCP': 'sit', 'Link PNCP': 'lp', 'Link do Portal de Disputa': 'ld', 'Pasta Local': 'dir', 'Nº Controle PNCP': 'ctl' };
+const pad = n => String(n).padStart(2, '0');
+function toIso(v) {
+  if (v instanceof Date) return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}T${pad(v.getHours())}:${pad(v.getMinutes())}`;
+  const s = String(v ?? '').trim(), m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}T${pad(m[4] || 0)}:${m[5] || '00'}`;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.replace(' ', 'T').slice(0, 16);
+  return s;
+}
+async function importFiles(files) {
+  if (NUVEM && C.user && !C.isAdmin()) { toast('Na versão em nuvem, só administradores importam planilhas'); return; }
+  const out = [], names = []; let per = '';
+  for (const f of files) {
+    try {
+      const wb = await X.readXlsx(f), XL = window.XLSX, ws = wb.Sheets['Detalhes'] || wb.Sheets[wb.SheetNames.find(n => /detalhe/i.test(n))];
+      if (!ws) { toast(`“${f.name}” não tem a aba Detalhes`); continue; }
+      const rows = XL.utils.sheet_to_json(ws, { header: 1, raw: true }), hi = rows.findIndex(r => r && r.includes('Número do Processo'));
+      if (hi < 0) { toast(`Cabeçalho não encontrado em “${f.name}”`); continue; }
+      const hd = rows[hi], iN = hd.indexOf('Número do Processo'), part = [];
+      for (let i = hi + 1; i < rows.length; i++) {
+        const r = rows[i]; if (!r || !r[iN]) continue;
+        const o = { g: '', st: '', vn: '', obs: '' };
+        hd.forEach((h, j) => {
+          const k = H[String(h || '').trim()]; if (!k) return;
+          let v = r[j]; const c = ws[XL.utils.encode_cell({ r: i, c: j })];
+          if (k[0] === 'l' && c && c.l) v = c.l.Target;
+          if (k === 'df' || k === 'ab') v = toIso(v);
+          if (v === 'NÃO HÁ INFORMAÇÃO SUFICIENTE') v = '';
+          o[k] = k === 'val' ? (typeof v === 'number' ? v : +String(v || '').replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.') || 0) : String(v ?? '').replace(/\s+/g, ' ').trim();
+        });
+        if (!/^\d{4}-\d{2}-\d{2}T/.test(o.df)) continue;
+        part.push(o);
+      }
+      const g = /_SP\.xlsx$/i.test(f.name) ? 'SP' : /MG|GO|PR|SC|MS/.test(f.name) ? 'MG-GO-PR-SC-MS' : part.every(o => o.uf === 'SP') ? 'SP' : 'MG-GO-PR-SC-MS';
+      part.forEach(o => { o.g = g; o.tm = o.tm || ''; o.obj = o.obj || ''; o.org = o.org || ''; o.mod = o.mod || '—'; });
+      out.push(...part); names.push(f.name);
+      const pm = f.name.match(/(\d\d\.\d\d\.\d{4})_a_(\d\d\.\d\d\.\d{4})/); if (pm) per = pm[1].replace(/\./g, '/') + ' a ' + pm[2].replace(/\./g, '/');
+    } catch (err) { toast('Erro ao ler ' + f.name); }
+  }
+  if (!out.length) { toast('Nenhum processo encontrado na planilha'); return; }
+  const gs = new Set(out.map(r => r.g));
+  D = D.filter(r => !gs.has(r.g)).concat(out);
+  if (!per) { const s = D.map(r => r.df).sort(); per = fdt(s[0]).slice(0, 10) + ' a ' + fdt(s[s.length - 1]).slice(0, 10); }
+  meta = { periodo: per, gerado: new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), origem: 'importado', arquivos: names.join(', ') };
+  if (NUVEM && C.user) {
+    try { await C.pushImport(out, [...gs], meta); meta.origem = 'nuvem'; meta.fonte = 'importado'; toast(`${out.length} processos importados e publicados para a equipe`); }
+    catch (e) { toast('Importado neste aparelho, mas não enviado à nuvem: ' + (e.message || e)); }
+    store.set('pp-data', { D, meta });
+  } else if (!store.set('pp-data', { D, meta })) toast('Importado, mas sem espaço para guardar no aparelho');
+  else toast(`${out.length} processos importados (${[...gs].join(' + ')})`);
+  scheduleSoon(); go('painel');
+}
+
+/* ---------- backup ---------- */
+async function backup() {
+  const b = { app: APP.nome, tipo: 'backup-marcacoes', versao: 1, gerado: new Date().toISOString(), ed: ED, fav: FAV, cfg: CFG };
+  try { const r = await N.saveShare(`Backup_Marcacoes_Pregoes_${stamp()}.json`, JSON.stringify(b, null, 1), 'Backup das marcações'); toast(r === 'cancelled' ? 'Backup gerado (envio cancelado)' : 'Backup gerado'); }
+  catch (e) { toast('Não foi possível gerar o backup'); }
+}
+async function restore(file) {
+  try {
+    const j = JSON.parse(await file.text());
+    const edIn = j.ed || (j.tipo ? null : j); if (!edIn || typeof edIn !== 'object') throw 0;
+    let n = 0; for (const [k, v] of Object.entries(edIn)) { if (v && typeof v === 'object') { ED[k] = { st: v.st || '', vn: v.vn || '', obs: v.obs || '' }; n++; if (NUVEM) C.pushMarc(k, ED[k]); } }
+    if (j.fav) { Object.assign(FAV, j.fav); if (NUVEM) Object.keys(j.fav).forEach(k => C.pushFav(k, true)); }
+    saveEd(); store.set('pp-fav', FAV); scheduleSoon(); render(true);
+    toast(`${n} marcações restauradas`);
+  } catch (e) { toast('Arquivo de backup inválido'); }
+}
+
+/* ---------- copiar tabela ---------- */
+async function copyTable() {
+  const f = S.view === 'processos' ? filt() : scope();
+  const h = ['Data Final', 'Número do Processo', 'UF', 'Município', 'Órgão', 'Objeto', 'Modalidade', 'Portal', 'Valor Estimado', 'Situação', 'Vencido/Não Vencido', 'Observações', 'Link PNCP'];
+  const L = [h.join('\t'), ...f.map(r => { const e = ed(r); return [r.df.replace('T', ' '), r.n, r.uf, r.mu, r.org, r.obj, r.mod, r.pt, String(r.val).replace('.', ','), e.st, e.vn, (e.obs || '').replace(/\s+/g, ' '), r.lp].join('\t'); })];
+  toast(await N.copy(L.join('\n')) ? `${f.length} linhas copiadas — cole no Excel` : 'Não foi possível copiar');
+}
+
+/* ---------- lembretes ---------- */
+const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 2000000000 + 1000; };
+function reminderList() {
+  if (!CFG.on) return [];
+  const t = Date.now(), L = [];
+  for (const r of D) {
+    const e = ed(r); if (SKIP.includes(e.st)) continue;
+    if (!(CFG.sts.includes(e.st) || (CFG.fav && isFav(r)))) continue;
+    const end = dd(r.df).getTime();
+    for (const h of CFG.hrs) {
+      const at = end - h * 36e5; if (at <= t + 60e3) continue;
+      const lbl = h >= 24 ? (h / 24 === 1 ? '1 dia' : h / 24 + ' dias') : h + 'h';
+      L.push({ id: hash(key(r) + '|' + h), title: `Encerra em ${lbl} · ${r.n}`, body: `${r.org} (${r.uf}) — ${fd(r.df)} às ${ft(r.df)}${e.st ? ' · ' + e.st : ''}`,
+        largeBody: `${r.org} (${r.uf})\nEncerra ${fd(r.df)} às ${ft(r.df)}\n${r.obj.slice(0, 180)}`, channelId: 'prazos', smallIcon: 'ic_stat_pregoes', iconColor: '#3CC4EE',
+        isExactNotification: !!CFG.exact, schedule: { at: new Date(at), allowWhileIdle: true }, extra: { k: key(r) } });
+    }
+  }
+  return L.sort((a, b) => a.schedule.at - b.schedule.at).slice(0, 300);
+}
+let schT;
+function scheduleSoon() { clearTimeout(schT); schT = setTimeout(scheduleAll, 800); }
+async function scheduleAll() {
+  if (!N.notif.available) return;
+  try {
+    if (CFG.on && !(await N.notif.ensurePermission())) { CFG.on = false; store.set('pp-cfg', CFG); toast('Permita as notificações do app nas configurações do Android'); if (S.view === 'lembretes') render(true); return; }
+    await N.notif.replaceAll(reminderList());
+  } catch (e) { console.warn('lembretes', e); }
+}
+const saveCfg = () => { store.set('pp-cfg', CFG); scheduleSoon(); };
+
+/* ---------- termos ---------- */
+function tosShow() {
+  if (tosOk()) return;
+  $('#tosPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Termos de Licença de Uso</h2></div>
+  <p class="og" style="margin:0 0 12px">${APP.nome} · versão ${APP.v}</p>
+  <p style="margin:0 0 10px;font-size:14px">Este software é protegido pela Lei nº 9.609/1998 e pela Lei nº 9.610/1998. © 2026 ${APP.titular}. Todos os direitos reservados.</p>
+  <p style="margin:0 0 10px;font-size:14px;color:#c9d9e2">O uso é licenciado a cada assinante, de forma pessoal e intransferível, pelo prazo do teste ou da assinatura. É proibido copiar, distribuir, vender, modificar ou fazer engenharia reversa sem autorização por escrito do titular.</p>
+  <p style="margin:0 0 18px;font-size:14px;color:#c9d9e2">As informações e os lembretes do app não substituem a leitura do edital nem a conferência dos prazos no portal oficial.</p>
+  <div class="btns"><button class="btn" data-act="tread">Ler termos</button><button class="btn pri" data-act="taccept">Li e aceito</button></div>`;
+  $('#tos').classList.add('op');
+}
+function tosAccept() { store.set(tosKey, 1); $('#tos').classList.remove('op'); if (S.view === 'sobre') render(true); }
+
+/* ---------- nuvem: login, senha e sincronização em tempo real ---------- */
+function entrouNaNuvem() { render(true); C.load(true).then(avisoVencimento); }
+function avisoVencimento() { const d = C.diasRestantes(); if (d != null && d > 0 && d <= 7) toast(`Sua assinatura vence em ${d} dia${d === 1 ? '' : 's'}. Renove em Mais › Assinatura.`); }
+let rfT = null;
+function refresh() {
+  clearTimeout(rfT);
+  rfT = setTimeout(() => {
+    scheduleSoon();
+    if (document.querySelector('.sheet.op')) { S.dirty = true; return; }
+    const a = document.activeElement;
+    if (S.view === 'processos' && a && a.id === 'q') { renderList(); return; }
+    render(true);
+  }, 200);
+}
+/* atualiza a folha de detalhe aberta quando outra pessoa muda o mesmo processo */
+function syncDet(k, remoto) {
+  if (S.det !== k || !$('#det').classList.contains('op')) return;
+  const r = D.find(x => key(x) === k); if (!r) return;
+  const e = ed(r);
+  document.querySelectorAll('#dst button').forEach(b => b.classList.toggle('on', b.dataset.st === e.st));
+  document.querySelectorAll('#dvn button').forEach(b => b.classList.toggle('on', b.dataset.vn === e.vn));
+  const o = $('#dob'); if (o && document.activeElement !== o && o.value !== e.obs) o.value = e.obs;
+  const f = document.querySelector('#detPn [data-act="dfav"]'); if (f) f.classList.toggle('on', isFav(r));
+  if (remoto) toast('Atualizado por outro usuário');
+}
+let svT = null;
+const saveData = () => { clearTimeout(svT); svT = setTimeout(() => store.set('pp-data', { D, meta }), 500); };
+const cloudHooks = {
+  getLocal: () => ({ D, meta, ED, FAV }),
+  onFull({ D: nd, meta: nm, ED: ne, FAV: nf }) {
+    if (nd) { D = nd; meta = nm || meta; store.set('pp-data', { D, meta }); }
+    ED = ne; FAV = nf; saveEd(); store.set('pp-fav', FAV);
+    if (S.det) syncDet(S.det);
+    refresh();
+  },
+  onMarc(k, e, remoto) {
+    if (e) ED[k] = e; else delete ED[k];
+    saveEd(); syncDet(k, remoto); refresh();
+  },
+  onFav(k, on) { if (on) FAV[k] = 1; else delete FAV[k]; store.set('pp-fav', FAV); syncDet(k); refresh(); },
+  onProc(k, r) {
+    if (meta.origem !== 'nuvem') { meta = { ...meta, origem: 'nuvem' }; }
+    const i = D.findIndex(x => key(x) === k);
+    if (!r) { if (i >= 0) D.splice(i, 1); }
+    else if (i >= 0) D[i] = r; else D.push(r);
+    saveData(); refresh();
+  },
+  onMeta(m) { meta = { ...meta, ...m }; saveData(); refresh(); },
+  onStatus() { const e = $('#cloudSt'); if (e) e.textContent = C.statusTxt(); },
+  onToast: toast,
+  onExpired() { C.showRenew(entrouNaNuvem); },
+  onSignedOut() { ['pp-data', 'pp-ed', 'pp-fav'].forEach(store.del); D = window.PREGOES_DATA || []; meta = { ...META0 }; ED = {}; FAV = {}; go('painel'); C.showLogin(entrouNaNuvem); },
+  onBlocked() { C.signOut().then(() => { ['pp-data', 'pp-ed', 'pp-fav'].forEach(store.del); C.showLogin(entrouNaNuvem, 'Seu acesso está desativado. Fale com o administrador.'); }); }
+};
+function openPass() {
+  $('#accPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Alterar senha</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 6px">${esc(C.email)}</p>
+  <label class="lf"><span>Nova senha (mín. 8 caracteres)</span><input id="pw1" type="password" autocomplete="new-password" minlength="8"></label>
+  <label class="lf"><span>Repita a nova senha</span><input id="pw2" type="password" autocomplete="new-password" minlength="8"></label>
+  <button class="btn pri full mt" data-act="psave">Salvar nova senha</button><p class="msg" id="pwM" role="status"></p>`;
+  $('#acc').classList.add('op');
+  history.pushState({ v: S.view, sheet: 'acc' }, '', location.hash);
+  setTimeout(() => $('#pw1').focus(), 80);
+}
+async function savePass() {
+  const a = $('#pw1').value, b = $('#pw2').value, m = $('#pwM');
+  if (a.length < 8) { m.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
+  if (a !== b) { m.textContent = 'As senhas não são iguais.'; return; }
+  m.textContent = 'Salvando…';
+  try { await C.changePassword(a); closeSheets(); toast('Senha alterada'); }
+  catch (e) { m.textContent = /fetch|network/i.test(String(e && e.message)) ? 'Sem conexão com a internet.' : /different|same/i.test(String(e && e.message)) ? 'A nova senha deve ser diferente da atual.' : 'Não foi possível alterar: ' + (e.message || e); }
+}
+
+/* ---------- nome do usuário (aparece em "Olá, …") ---------- */
+function openNome() {
+  $('#accPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Seu nome</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 6px">Aparece na saudação do Painel e nas iniciais do topo.</p>
+  <label class="lf"><span>Nome</span><input id="nm" type="text" maxlength="80" autocomplete="name" value="${esc(C.nome() || '')}"></label>
+  <button class="btn pri full mt" data-act="nsave">Salvar</button><p class="msg" id="nmM" role="status"></p>`;
+  $('#acc').classList.add('op'); history.pushState({ v: S.view, sheet: 'acc' }, '', location.hash);
+  setTimeout(() => $('#nm').focus(), 80);
+}
+async function saveNome() {
+  const n = $('#nm').value.trim(), m = $('#nmM'); if (!n) { m.textContent = 'Informe seu nome.'; return; }
+  m.textContent = 'Salvando…';
+  try { await C.salvarNome(n); closeSheets(); render(true); toast('Nome atualizado'); }
+  catch (e) { m.textContent = e.message || String(e); }
+}
+
+/* ---------- assinatura: planos (Mercado Pago), status e chave ---------- */
+const STA = { authorized: 'ativa, com renovação automática', pending: 'aguardando pagamento', paused: 'pausada', cancelled: 'cancelada (sem renovação)' };
+function openRenew() {
+  const ate = C.perfil && C.perfil.valido_ate ? new Date(C.perfil.valido_ate).toLocaleDateString('pt-BR') : '—';
+  $('#accPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Assinatura</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 4px">Acesso válido até <b id="asAte">${esc(ate)}</b>.</p><p class="og" id="asSt" style="margin:0 0 12px">Consultando assinatura…</p>
+  <div id="asPl"><p class="cnt">Carregando planos…</p></div>
+  <div class="btns mt"><button class="btn" data-as="verificar">Já paguei — verificar</button><button class="btn${PLAYC ? '' : ' hide'}" data-as="cancelar" id="asCan">${PLAYC ? 'Gerenciar no Google Play' : 'Cancelar renovação'}</button></div>
+  <p class="msg" id="rkM" role="status"></p>
+  ${PLAYC ? '' : `<details class="mt"><summary class="cnt" style="cursor:pointer">Tenho uma chave de registro</summary>
+  <label class="lf"><span>Chave de registro</span><input id="rk" type="text" autocomplete="off" autocapitalize="characters" placeholder="PP-XXXX-XXXX-XXXX"></label>
+  <button class="btn pri full mt" data-act="rsave">Renovar com chave</button></details>`}`;
+  $('#acc').classList.add('op'); history.pushState({ v: S.view, sheet: 'acc' }, '', location.hash);
+  const m = $('#rkM');
+  const mostrar = j => {
+    if (j.valido_ate !== undefined) $('#asAte').textContent = j.valido_ate ? new Date(j.valido_ate).toLocaleDateString('pt-BR') : 'sem vencimento';
+    const a = j.assinatura;
+    $('#asSt').textContent = a ? `Plano ${a.plano} · ${STA[a.status] || a.status}${a.proximo_pagamento && a.status === 'authorized' ? ' · próxima cobrança ' + new Date(a.proximo_pagamento).toLocaleDateString('pt-BR') : ''}` : 'Sem assinatura on-line.';
+    if (!PLAYC) $('#asCan').classList.toggle('hide', !(a && ['authorized', 'pending', 'paused'].includes(a.status)));
+  };
+  C.pag.planos().then(info => { $('#asPl').innerHTML = C.planosHTML(info); if (info.pagamento_ativo) C.pag.verificar().then(mostrar).catch(() => { $('#asSt').textContent = ''; }); else $('#asSt').textContent = ''; })
+    .catch(e => { $('#asPl').innerHTML = `<p class="cnt">${esc(e.message || 'Sem conexão.')}</p>`; $('#asSt').textContent = ''; });
+  $('#accPn').onclick = async ev => {
+    const pl = ev.target.closest('[data-plano]'), b = ev.target.closest('[data-as]');
+    if (pl) {
+      pl.disabled = true; m.textContent = PLAYC ? 'Abrindo o Google Play…' : 'Abrindo o Mercado Pago…';
+      try {
+        await C.pag.assinar(pl.dataset.plano);
+        if (PLAYC) { const j = await C.pag.verificar(); mostrar(j); render(true); m.textContent = 'Assinatura confirmada. Obrigado!'; }
+        else m.textContent = 'Conclua o pagamento no Mercado Pago. A liberação é automática; se demorar, toque em "Já paguei — verificar".';
+      }
+      catch (e) { m.textContent = e.message || String(e); }
+      pl.disabled = false; return;
+    }
+    if (!b) return;
+    b.disabled = true;
+    try {
+      if (b.dataset.as === 'verificar') { m.textContent = PLAYC ? 'Consultando o Google Play…' : 'Consultando o Mercado Pago…'; const j = await C.pag.verificar(); mostrar(j); m.textContent = j.creditados ? 'Pagamento confirmado.' : 'Nenhum pagamento novo aprovado.'; render(true); }
+      if (b.dataset.as === 'cancelar' && PLAYC) { await C.pag.cancelar(); m.textContent = 'Abrimos as assinaturas da Play Store.'; b.disabled = false; return; }
+      if (b.dataset.as === 'cancelar') {
+        if (!confirm('Cancelar a renovação automática? Seu acesso continua até ' + $('#asAte').textContent + '.')) { b.disabled = false; return; }
+        m.textContent = 'Cancelando…'; await C.pag.cancelar(); mostrar(await C.pag.verificar()); m.textContent = 'Renovação cancelada. Nada mais será cobrado.';
+      }
+    } catch (e) { m.textContent = e.message || String(e); }
+    b.disabled = false;
+  };
+}
+/* ---------- excluir conta (exigência da Play Store) ---------- */
+function openExcluir() {
+  $('#accPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Excluir conta</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 10px">Isto apaga definitivamente sua conta (${esc(C.email || '')}), seu perfil, favoritos e histórico de assinatura. Se você for o único usuário do seu espaço, as marcações (situação, resultado e observações) também são apagadas. Não dá para desfazer.</p>
+  <p class="og" style="margin:0 0 10px">${PLAYC ? '<b>Assinatura do Google Play:</b> excluir a conta não cancela a cobrança. Cancele antes em Play Store › Pagamentos e assinaturas.' : 'Se houver assinatura no Mercado Pago, a renovação automática é cancelada junto.'}</p>
+  <p class="og" style="margin:0 0 6px">Antes de excluir, se quiser guardar suas marcações, use Mais › Backup das marcações.</p>
+  <label class="lf"><span>Digite EXCLUIR para confirmar</span><input id="exC" type="text" autocomplete="off" autocapitalize="characters"></label>
+  ${PLAYC ? '<button class="btn full mt" data-act="cdelplay">Abrir assinaturas da Play Store</button>' : ''}
+  <button class="btn full mt" data-act="cdelok" style="border-color:rgba(255,122,92,.6);color:#ff9d85">Excluir minha conta</button><p class="msg" id="exM" role="status"></p>`;
+  $('#acc').classList.add('op'); history.pushState({ v: S.view, sheet: 'acc' }, '', location.hash);
+}
+async function doExcluir() {
+  const v = $('#exC').value.trim().toUpperCase(), m = $('#exM');
+  if (v !== 'EXCLUIR') { m.textContent = 'Digite EXCLUIR para confirmar.'; return; }
+  m.textContent = 'Excluindo…';
+  try {
+    const j = await C.pag.excluirConta(v);
+    m.textContent = j.aviso_play ? 'Conta excluída. Lembre-se de cancelar a assinatura na Play Store.' : 'Conta excluída.';
+    setTimeout(() => location.reload(), 2500);
+  } catch (e) { m.textContent = e.message || String(e); }
+}
+async function saveRenew() {
+  const k = $('#rk').value.trim(), m = $('#rkM'); if (!k) { m.textContent = 'Informe a chave.'; return; }
+  m.textContent = 'Aguarde…';
+  try { const v = await C.renovar(k); closeSheets(); render(true); toast('Assinatura renovada até ' + new Date(v).toLocaleDateString('pt-BR')); }
+  catch (e) { m.textContent = e.message || String(e); }
+}
+
+/* ---------- administração: chaves e usuários (somente admin) ---------- */
+const fdia = s => s ? new Date(s).toLocaleDateString('pt-BR') : '';
+const msgChave = (ks, dias) => `Olá! ${ks.length > 1 ? 'Suas chaves' : 'Sua chave'} de registro do Painel de Pregões (${dias} dias):\n\n${ks.join('\n')}\n\nComo ativar: abra o app, toque em "Tenho uma chave de registro", digite a chave, seu nome, e-mail e uma senha.\nO prazo começa a contar na ativação.`;
+function vAdmin() {
+  if (!(NUVEM && C.user && C.isAdmin())) return `${top('Administração', '', 'mais')}<div class="empty">Somente administradores.</div>${sig()}`;
+  return `${top('Administração', 'usuários, chaves de registro e equipe', 'mais')}
+  <div class="card"><h2>Gerar chave de registro</h2>
+   <div class="pk" id="admDias">${[[30, '30 dias'], [90, '90 dias'], [180, '6 meses'], [365, '1 ano']].map(([d, t], i) => `<button data-adias="${d}" class="${i === 0 ? 'on' : ''}">${t}</button>`).join('')}</div>
+   <label class="lf mt"><span>Cliente / anotação (nome, telefone, Pix recebido…)</span><input id="admCli" type="text" maxlength="120" autocomplete="off"></label>
+   <label class="lf"><span>Quantidade</span><input id="admQtd" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
+   <button class="btn pri full" data-act="agerar">Gerar</button>
+   <div id="admNovas"></div></div>
+  <div class="card"><h2>Usuários<small id="admUc"></small></h2><div id="admU" class="admL"><div class="empty">Carregando…</div></div></div>
+  <div class="card"><h2>Chaves<small id="admKc"></small></h2><div id="admK" class="admL"><div class="empty">Carregando…</div></div></div>
+  <p class="cnt" style="margin-top:12px">Equipe: quem está na sua equipe compartilha situação, resultado e observações com você. Clientes avulsos têm marcações próprias. Favoritos são sempre individuais.</p>${sig()}`;
+}
+async function admCarregar() {
+  try {
+    const [U, K] = await Promise.all([C.adm.usuarios(), C.adm.chaves()]);
+    const me = C.perfil || {}, nomeDe = Object.fromEntries(U.map(u => [u.id, u.nome || u.email]));
+    const agora = new Date();
+    const sit = u => !u.ativo ? ['Bloqueado', 's3'] : u.valido_ate && new Date(u.valido_ate) <= agora ? ['Vencido', 's4'] : u.valido_ate ? [`Até ${fdia(u.valido_ate)}`, 's1'] : ['Sem vencimento', 's2'];
+    const el = $('#admU'); if (!el) return;
+    $('#admUc').textContent = `${U.length} · ${U.filter(u => u.ativo && (!u.valido_ate || new Date(u.valido_ate) > agora)).length} com acesso`;
+    el.innerHTML = U.map(u => {
+      const [st, cl] = sit(u), eq = u.espaco === me.espaco, eu = u.id === me.id;
+      return `<div class="admI"><div class="admH"><b>${esc(u.nome || '—')}${u.papel === 'admin' ? ' · admin' : ''}</b><span class="pill ${cl}">${esc(st)}</span></div>
+      <p>${esc(u.email)} · ${eq ? 'na sua equipe' : 'marcações próprias'}</p>
+      ${eu ? '' : `<div class="admB"><button class="chip" data-act="umais" data-id="${u.id}" data-ate="${esc(u.valido_ate || '')}" data-dias="30">+30 dias</button><button class="chip" data-act="umais" data-id="${u.id}" data-ate="${esc(u.valido_ate || '')}" data-dias="365">+1 ano</button>${u.valido_ate ? `<button class="chip" data-act="uilim" data-id="${u.id}">Sem vencimento</button>` : ''}<button class="chip" data-act="uteam" data-id="${u.id}" data-on="${eq ? 1 : 0}">${eq ? 'Tirar da equipe' : 'Pôr na equipe'}</button><button class="chip" data-act="upass" data-id="${u.id}" data-email="${esc(u.email)}">Nova senha</button><button class="chip" data-act="ublock" data-id="${u.id}" data-on="${u.ativo ? 1 : 0}">${u.ativo ? 'Bloquear' : 'Desbloquear'}</button></div>`}</div>`;
+    }).join('') || '<div class="empty">Nenhum usuário.</div>';
+    const livres = K.filter(k => !k.usada_por && !k.cancelada).length;
+    $('#admKc').textContent = `${K.length} · ${livres} disponíve${livres === 1 ? 'l' : 'is'}`;
+    $('#admK').innerHTML = K.map(k => {
+      const st = k.cancelada ? ['Cancelada', 's3'] : k.usada_por ? [`Usada por ${nomeDe[k.usada_por] || '—'} em ${fdia(k.usada_em)}`, 's2'] : ['Disponível', 's1'];
+      return `<div class="admI"><div class="admH"><code>${esc(k.chave)}</code><span class="pill ${st[1]}">${esc(st[0])}</span></div>
+      <p>${k.dias} dias · criada em ${fdia(k.criada_em)}${k.cliente ? ' · ' + esc(k.cliente) : ''}</p>
+      ${!k.usada_por && !k.cancelada ? `<div class="admB"><button class="chip" data-act="acopy1" data-chave="${esc(k.chave)}">Copiar</button><button class="chip" data-act="acancel" data-chave="${esc(k.chave)}">Cancelar</button></div>` : ''}</div>`;
+    }).join('') || '<div class="empty">Nenhuma chave gerada ainda.</div>';
+  } catch (e) { const el = $('#admU'); if (el) el.innerHTML = `<div class="empty">Não foi possível carregar: ${esc(e.message || e)}</div>`; }
+}
+async function admGerar() {
+  const dias = +((document.querySelector('#admDias .on') || {}).dataset || {}).adias || 30, qtd = Math.min(20, Math.max(1, +$('#admQtd').value || 1)), cli = $('#admCli').value.trim();
+  const out = $('#admNovas'); out.innerHTML = '<p class="msg">Gerando…</p>';
+  try {
+    const ks = await C.adm.gerar(qtd, dias, cli);
+    out.innerHTML = `<div class="admNew"><p class="og" style="margin:12px 0 8px">${ks.length} chave${ks.length > 1 ? 's' : ''} de ${dias} dias${cli ? ' · ' + esc(cli) : ''}:</p>${ks.map(k => `<code>${esc(k)}</code>`).join('')}
+    <div class="btns mt"><button class="btn" data-act="acopy">Copiar</button><button class="btn pri" data-act="ashare" data-dias="${dias}">Enviar (WhatsApp…)</button></div></div>`;
+    $('#admCli').value = ''; admCarregar();
+  } catch (e) { out.innerHTML = `<p class="msg">${esc(e.message || e)}</p>`; }
+}
+async function admAcao(fn, ok) { try { await fn(); toast(ok); admCarregar(); } catch (e) { toast(e.message || String(e)); } }
+function openPassAdm(id, email) {
+  $('#accPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Senha provisória</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 6px">${esc(email)} — informe a nova senha e passe para o usuário. Ele pode trocá-la depois em Mais › Alterar senha.</p>
+  <input type="hidden" id="upId" value="${esc(id)}">
+  <label class="lf"><span>Nova senha (mín. 8 caracteres)</span><input id="up1" type="text" autocomplete="off" minlength="8"></label>
+  <button class="btn pri full mt" data-act="upsave">Definir senha</button><p class="msg" id="upM" role="status"></p>`;
+  $('#acc').classList.add('op'); history.pushState({ v: S.view, sheet: 'acc' }, '', location.hash);
+}
+async function savePassAdm() {
+  const p = $('#up1').value, m = $('#upM'); if (p.length < 8) { m.textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
+  m.textContent = 'Salvando…';
+  try { await C.adm.redefinirSenha($('#upId').value, p); closeSheets(); toast('Senha provisória definida'); }
+  catch (e) { m.textContent = e.message || String(e); }
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', async ev => {
+  const t = ev.target.closest('[data-tab],[data-go],[data-k],[data-act],[data-grp],[data-day],[data-jump],[data-org],[data-url],[data-st],[data-vn],[data-f],[data-h],[data-s],[data-close],[data-adias]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.close !== undefined) { closeSheets(); return; }
+  if (d.tab) { closeSheets(); go(d.tab); return; }
+  if (d.go) { go(d.go); return; }
+  if (d.grp !== undefined) { S.grp = d.grp; store.set('pp-grp', S.grp); S.Q.uf = ''; render(); return; }
+  if (d.day || d.jump) {
+    const k = d.day || d.jump; if (d.day) go('agenda');
+    const el = document.getElementById('d' + k); if (el) el.scrollIntoView({ block: 'start', behavior: d.jump ? 'smooth' : 'auto' }); else toast('Sem processos nesse dia');
+    return;
+  }
+  if (d.org) { S.Q = { ...S.Q, q: d.org, uf: '', mod: '', st: '', fav: false }; go('processos'); return; }
+  if (d.url) { N.openUrl(d.url); return; }
+  if (d.st) { const on = !t.classList.contains('on'); $('#dst').querySelectorAll('button').forEach(b => b.classList.remove('on')); if (on) t.classList.add('on'); setEd({ st: on ? d.st : '' }); return; }
+  if (d.vn) { const on = !t.classList.contains('on'); $('#dvn').querySelectorAll('button').forEach(b => b.classList.remove('on')); if (on) t.classList.add('on'); setEd({ vn: on ? d.vn : '' }); return; }
+  if (d.f) { doExport(d.f); return; }
+  if (d.h) { const h = +d.h; CFG.hrs = CFG.hrs.includes(h) ? CFG.hrs.filter(x => x !== h) : [...CFG.hrs, h].sort((a, b) => b - a); t.classList.toggle('on'); saveCfg(); return; }
+  if (d.s) { const s = d.s; CFG.sts = CFG.sts.includes(s) ? CFG.sts.filter(x => x !== s) : [...CFG.sts, s]; t.classList.toggle('on'); saveCfg(); return; }
+  if (d.k) { openDet(d.k); return; }
+  if (d.adias) { document.querySelectorAll('#admDias button').forEach(x => x.classList.toggle('on', x === t)); return; }
+  const a = d.act;
+  if (a.startsWith('v:')) { go(a.slice(2)); return; }
+  switch (a) {
+    case 'fav': S.Q.fav = !S.Q.fav; renderList(); break;
+    case 'past': S.Q.past = !S.Q.past; renderList(); break;
+    case 'clear': S.Q = { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: S.Q.sort }; render(); break;
+    case 'qx': S.Q.q = ''; render(); break;
+    case 'dclose': closeSheets(); break;
+    case 'dfav': { const k = S.det; if (FAV[k]) delete FAV[k]; else FAV[k] = 1; store.set('pp-fav', FAV); if (NUVEM) C.pushFav(k, !!FAV[k]); t.classList.toggle('on'); S.dirty = true; scheduleSoon(); toast(FAV[k] ? 'Adicionado aos favoritos' : 'Removido dos favoritos'); break; }
+    case 'dshare': {
+      const r = D.find(x => key(x) === S.det); if (!r) break;
+      const txt = `${r.n} — ${r.org} (${r.uf})\nEncerra: ${fd(r.df)} às ${ft(r.df)}\nModalidade: ${r.mod} · Portal: ${r.pt}\nValor estimado: ${r.val ? brl(r.val) : '—'}\nObjeto: ${r.obj}`;
+      const res = await N.shareText(`${r.n} — ${r.org}`, txt, r.lp || undefined); if (res === 'copied') toast('Resumo copiado'); break;
+    }
+    case 'import': $('#fXlsx').click(); break;
+    case 'export': openExp(); break;
+    case 'copy': copyTable(); break;
+    case 'backup': backup(); break;
+    case 'restore': $('#fJson').click(); break;
+    case 'reset':
+      if (confirm('Voltar aos dados originais do app? A planilha importada será descartada (as marcações continuam).')) { store.del('pp-data'); D = window.PREGOES_DATA || []; meta = { ...META0 }; scheduleSoon(); go('painel'); toast('Dados originais restaurados'); }
+      break;
+    case 'ntest': if (!N.notif.available) { toast('Disponível no app instalado no Android'); break; } if (await N.notif.ensurePermission()) { await N.notif.test(); toast('Notificação de teste em 3 segundos'); } else toast('Permita as notificações nas configurações do Android'); break;
+    case 'tcopy': { const tx = `TERMOS DE LICENÇA DE USO — ${APP.nome.toUpperCase()}\nVersão ${APP.termosV} · ${APP.termosData}\n\n` + TERMOS.map(([a, b], i) => `${i + 1}. ${a}. ${b}`).join('\n\n') + `\n\n${AVISO}\n\n© 2026 ${APP.titular}. Todos os direitos reservados.`; toast(await N.copy(tx) ? 'Termos copiados' : 'Não foi possível copiar'); break; }
+    case 'taccept': tosAccept(); break;
+    case 'tread': $('#tos').classList.remove('op'); go('sobre'); break;
+    case 'csync': C.load(true); toast('Sincronizando…'); break;
+    case 'cpass': openPass(); break;
+    case 'crenew': openRenew(); break;
+    case 'cdel': openExcluir(); break;
+    case 'cdelok': doExcluir(); break;
+    case 'cdelplay': C.pag.cancelar(); break;
+    case 'cnome': openNome(); break;
+    case 'nsave': saveNome(); break;
+    case 'rsave': saveRenew(); break;
+    case 'agerar': admGerar(); break;
+    case 'acopy': { const ks = [...document.querySelectorAll('#admNovas code')].map(e => e.textContent); toast(await N.copy(ks.join('\n')) ? 'Chave copiada' : 'Não foi possível copiar'); break; }
+    case 'ashare': { const ks = [...document.querySelectorAll('#admNovas code')].map(e => e.textContent); await N.shareText('Chave do Painel de Pregões', msgChave(ks, +t.dataset.dias)); break; }
+    case 'acancel': if (confirm(`Cancelar a chave ${t.dataset.chave}? Ela não poderá mais ser usada.`)) admAcao(() => C.adm.cancelar(t.dataset.chave), 'Chave cancelada'); break;
+    case 'ublock': admAcao(() => C.adm.alterar(t.dataset.id, { ativo: t.dataset.on !== '1' }), t.dataset.on === '1' ? 'Usuário bloqueado' : 'Usuário desbloqueado'); break;
+    case 'uteam': admAcao(() => C.adm.alterar(t.dataset.id, { espaco: t.dataset.on === '1' ? t.dataset.id : C.perfil.espaco }), t.dataset.on === '1' ? 'Tirado da equipe (marcações próprias)' : 'Adicionado à equipe (compartilha as marcações)'); break;
+    case 'umais': { const base = t.dataset.ate && new Date(t.dataset.ate) > new Date() ? new Date(t.dataset.ate) : new Date(); base.setDate(base.getDate() + (+t.dataset.dias)); admAcao(() => C.adm.alterar(t.dataset.id, { valido_ate: base.toISOString() }), `Validade estendida até ${base.toLocaleDateString('pt-BR')}`); break; }
+    case 'uilim': if (confirm('Deixar este usuário sem data de vencimento (equipe interna)?')) admAcao(() => C.adm.alterar(t.dataset.id, { valido_ate: null }), 'Sem vencimento'); break;
+    case 'upass': openPassAdm(t.dataset.id, t.dataset.email); break;
+    case 'upsave': savePassAdm(); break;
+    case 'acopy1': toast(await N.copy(t.dataset.chave) ? 'Chave copiada' : 'Não foi possível copiar'); break;
+    case 'psave': savePass(); break;
+    case 'cout':
+      if (confirm('Sair da conta neste aparelho? As marcações continuam salvas na nuvem.')) {
+        await C.signOut();
+        ['pp-data', 'pp-ed', 'pp-fav'].forEach(store.del);
+        D = window.PREGOES_DATA || []; meta = { ...META0 }; ED = {}; FAV = {};
+        closeSheets(); go('painel'); scheduleSoon();
+        C.showLogin(entrouNaNuvem);
+      }
+      break;
+  }
+});
+document.addEventListener('input', ev => {
+  const id = ev.target.id;
+  if (id === 'q') { S.Q.q = ev.target.value; clearTimeout(S._qt); S._qt = setTimeout(renderList, 120); return; }
+  if (id === 'dob') { const v = ev.target.value; clearTimeout(S._ot); S._ot = setTimeout(() => setEd({ obs: v }), 400); }
+});
+document.addEventListener('change', async ev => {
+  const id = ev.target.id, v = ev.target.value;
+  const map = { fuf: 'uf', fmod: 'mod', fst: 'st', fsort: 'sort' };
+  if (map[id]) { S.Q[map[id]] = v || (id === 'fsort' ? 'df' : ''); renderList(); return; }
+  if (id === 'cOn') { CFG.on = ev.target.checked; saveCfg(); if (CFG.on && N.notif.available) { const ok = await N.notif.ensurePermission(); if (!ok) { CFG.on = false; ev.target.checked = false; store.set('pp-cfg', CFG); toast('Permita as notificações nas configurações do Android'); } } setTimeout(() => render(true), 900); return; }
+  if (id === 'cFav') { CFG.fav = ev.target.checked; saveCfg(); return; }
+  if (id === 'cEx') { CFG.exact = ev.target.checked; saveCfg(); if (CFG.exact && N.notif.available && !(await N.notif.exactGranted())) { toast('Ative “Alarmes e lembretes” para o app'); N.notif.openExactSettings(); } return; }
+  if (id === 'fXlsx' && ev.target.files.length) { await importFiles([...ev.target.files]); ev.target.value = ''; return; }
+  if (id === 'fJson' && ev.target.files.length) { await restore(ev.target.files[0]); ev.target.value = ''; }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); if (e.key === 'Enter' && e.target.id === 'q') e.target.blur(); });
+
+function back() {
+  if (closeSheets()) return true;
+  if (SUB.includes(S.view)) { go('mais', { noHist: true }); return true; }
+  if (S.view !== 'painel') { go('painel', { noHist: true }); return true; }
+  return false;
+}
+window.addEventListener('popstate', e => {
+  if (document.querySelector('.sheet.op')) { closeSheets(true); return; }
+  const v = (e.state && e.state.v) || location.hash.slice(1) || 'painel';
+  if (v !== S.view) go(v, { noHist: true });
+});
+N.onBack(back);
+N.notif.onTap(k => { if (!D.find(x => key(x) === k)) return; go('agenda', { noHist: true }); setTimeout(() => openDet(k), 80); });
+
+/* relógio */
+function tick() {
+  const h = $('#heroCd');
+  if (h) { const { r } = nextOne(); if (r) { const ms = msLeft(r); h.textContent = cdTxt(ms); h.className = 'cd ' + cdCls(ms); } }
+  const c = $('#detCd'), r = S.det && D.find(x => key(x) === S.det);
+  if (c && r) { const ms = msLeft(r); c.className = 'cdl ' + cdCls(ms); c.querySelector('b').textContent = cdTxt(ms); }
+  dot();
+}
+setInterval(tick, 30000);
+N.onResume(() => { if (!document.querySelector('.sheet.op')) render(true); else tick(); if (NUVEM) C.resume(); });
+
+/* início */
+const h0 = location.hash.slice(1); if (V[h0]) S.view = h0;
+history.replaceState({ v: S.view }, '', '#' + S.view);
+render();
+setTimeout(tosShow, 350);
+scheduleSoon();
+if (NUVEM) C.init(cloudHooks).then(u => { if (u) entrouNaNuvem(); else C.showLogin(entrouNaNuvem); render(true); });
+window.__PP = { S, go, openDet, filt, reminderList, get D() { return D; }, get ED() { return ED; }, get FAV() { return FAV; } };
+})();
