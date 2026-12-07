@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const PLAYC = window.PP_CANAL === 'play';
-const APP = { nome: 'Painel de Pregões', v: '1.6.5', build: '2026.12.06', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.5', termosData: '06/12/2026' };
+const APP = { nome: 'Painel de Pregões', v: '1.7.0', build: '2026.12.07', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.6', termosData: '07/12/2026' };
 const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD;
 const NUVEM = !!(C && C.enabled);
 
@@ -55,11 +55,14 @@ const UFS = Object.keys(UFN);
 const META0 = { periodo: '30/11/2026 a 30/12/2026', gerado: '26/11/2026 14:21', origem: 'embutido' };
 
 let saved = store.get('pp-data', null);
-let D = saved && Array.isArray(saved.D) ? saved.D : (window.PREGOES_DATA || []);
+/* BASE = lista da captação (nuvem/planilha); D = o que o app mostra (BASE + oportunidades das palavras-chave) */
+let BASE = saved && Array.isArray(saved.D) ? saved.D : (window.PREGOES_DATA || []);
+let D = BASE;
+let EMP = store.get('pp-emp', null), OP = store.get('pp-oport', null);
 let meta = saved && saved.meta ? saved.meta : { ...META0 };
 let ED = store.get('pp-ed', null) || store.get('pregoes-ed-local', {}) || {};
 let FAV = store.get('pp-fav', {});
-let CFG = Object.assign({ on: false, hrs: [24, 2], sts: ['Em análise', 'Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa'], fav: true, exact: false }, store.get('pp-cfg', {}));
+let CFG = Object.assign({ on: false, hrs: [24, 2], sts: ['Em análise', 'Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa'], fav: true, exact: false, kwEquipe: false }, store.get('pp-cfg', {}));
 const S = { view: 'painel', grp: (g => UFN[g] ? g : '')(store.get('pp-grp', '')), Q: { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: 'df' }, det: null, dirty: false };
 
 const key = r => r.ctl || r.n + '|' + r.org;
@@ -90,6 +93,68 @@ const top = (t, sub, backTo) => `<div class="top">${backTo ? `<button class="bac
 
 const primeiroNome = () => { const n = NUVEM && C.user ? C.nome() : ''; const p = String(n || '').trim().split(/[\s._-]+/)[0] || ''; return p ? p.charAt(0).toUpperCase() + p.slice(1) : ''; };
 const iniciais = () => { if (!(NUVEM && C.user && C.nome())) return '•'; const p = String(C.nome()).trim().split(/[\s._-]+/).filter(Boolean); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
+
+/* ---------- palavras-chave para pesquisa de oportunidades (v1.7) ---------- */
+const kwList = () => (EMP && Array.isArray(EMP.palavras) ? EMP.palavras : []);
+const kwKey = l => l.map(p => p.toLowerCase()).sort().join('|');
+/** Monta a lista exibida: sem palavras-chave, a captação inteira; com palavras-chave, os processos da
+    captação que contêm alguma delas (ou todos, se "incluir a captação da equipe" estiver ligado)
+    somados aos editais encontrados no PNCP para essas palavras. */
+function compor() {
+  const kw = kwList();
+  if (!kw.length) { D = BASE; return; }
+  const nk = kw.map(k => norm(k.replace(/"/g, ''))), ks = new Set(kw.map(p => p.toLowerCase())), m = new Map();
+  BASE.forEach(r => { if (CFG.kwEquipe || nk.some(k => norm(r.obj + ' ' + r.org + ' ' + r.tm).includes(k))) m.set(key(r), r); });
+  ((OP && OP.R) || []).forEach(r => { if (!m.has(key(r)) && !past(r) && String(r.tm || '').split(', ').some(p => ks.has(p.toLowerCase()))) m.set(key(r), r); });
+  D = [...m.values()];
+}
+const opVelho = () => { const kw = kwList(); return kw.length && (!OP || !OP.em || kwKey(OP.kw || []) !== kwKey(kw) || Date.now() - Date.parse(OP.em) > 6 * 36e5); };
+let OPrun = null;
+function opProgTxt() {
+  if (S.opProg) return `Pesquisando no PNCP… ${S.opProg} palavras`;
+  if (!OP || !OP.em) return kwList().length ? 'Ainda não pesquisado.' : '';
+  const n = D.filter(r => r.fonte === 'palavras-chave').length;
+  return `Última pesquisa: ${new Date(OP.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${n} oportunidade${n === 1 ? '' : 's'} em aberto${OP.erros && OP.erros.length ? ` · ${OP.erros.length} palavra${OP.erros.length === 1 ? '' : 's'} sem resposta do PNCP` : ''}`;
+}
+function atualizaProg() { const e = $('#opProg'); if (e) e.textContent = opProgTxt(); const b = $('#kwBusca'); if (b) b.disabled = !!S.opProg; }
+async function pesquisarOport(silencioso) {
+  const kw = kwList();
+  if (!kw.length) { OP = null; store.del('pp-oport'); compor(); refresh(); return; }
+  if (OPrun) return OPrun;
+  if (navigator.onLine === false) { if (!silencioso) toast('Sem conexão com a internet'); return; }
+  OPrun = (async () => {
+    S.opProg = `0/${kw.length}`; atualizaProg();
+    try {
+      const r = await window.OPORT.pesquisar(kw, (a, b) => { S.opProg = `${a}/${b}`; atualizaProg(); });
+      if (r.kw.length && r.erros.length === r.kw.length) throw new Error('o PNCP não respondeu. Tente de novo em instantes.');
+      if (r.erros.length && OP && OP.R) { // mantém o resultado anterior das palavras que falharam
+        const f = new Set(r.erros.map(x => x.toLowerCase())), tem = new Set(r.R.map(x => x.ctl));
+        OP.R.filter(x => !tem.has(x.ctl) && String(x.tm || '').split(', ').some(p => f.has(p.toLowerCase()))).forEach(x => r.R.push(x));
+      }
+      OP = r;
+      if (!store.set('pp-oport', OP)) store.set('pp-oport', { ...OP, R: OP.R.slice(0, 2500) });
+      compor(); scheduleSoon();
+      const n = D.filter(x => x.fonte === 'palavras-chave').length;
+      toast(`${n} oportunidade${n === 1 ? '' : 's'} em aberto para suas palavras-chave`);
+    } catch (e) { if (!silencioso) toast('Não foi possível pesquisar agora: ' + (e.message || e)); }
+    finally { S.opProg = ''; OPrun = null; atualizaProg(); refresh(); }
+  })();
+  return OPrun;
+}
+let kwT = null;
+function kwDefinir(lista) {
+  const m = new Map(); lista.map(p => String(p).replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean).forEach(p => { if (!m.has(p.toLowerCase())) m.set(p.toLowerCase(), p); });
+  EMP = { ...(EMP || {}), palavras: [...m.values()] }; store.set('pp-emp', EMP);
+  compor(); render(true);
+  clearTimeout(kwT);
+  kwT = setTimeout(async () => {
+    try { if (NUVEM && C.user) { const e = await C.empresa.salvar({ palavras: EMP.palavras }); EMP = { ...EMP, ...e }; store.set('pp-emp', EMP); } }
+    catch (e) { toast('Palavras guardadas neste aparelho; não foi possível enviar à nuvem: ' + (e.message || e)); }
+    pesquisarOport();
+  }, 1200);
+}
+compor();
+const fmtCnpj = v => { const d = String(v || '').replace(/\D/g, '').slice(0, 14); return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2'); };
 
 /* próximo encerramento */
 function nextOne() {
@@ -189,6 +254,8 @@ function vMais() {
   const it = (act, ic, t, s) => `<button data-act="${act}"><span class="mi">${SVG(IC[ic], 19)}</span><span class="mt2"><b>${t}</b><small>${s}</small></span><span class="chev">${SVG(IC.chev, 16)}</span></button>`;
   const nMarc = D.filter(marc).length;
   return `${top('Mais', `${D.length} processos · período ${esc(meta.periodo)}`)}
+  ${NUVEM && C.user ? `<div class="lab">Sua empresa</div><div class="menu">
+   ${it('v:empresa', 'search', 'Empresa e palavras-chave', kwList().length ? `${kwList().length} palavra${kwList().length === 1 ? '' : 's'}-chave · ${D.filter(r => r.fonte === 'palavras-chave').length} oportunidades do PNCP` : 'CNPJ, CNAE e palavras para pesquisar oportunidades')}</div>` : ''}
   <div class="lab">Análises</div><div class="menu">
    ${it('v:orgaos', 'org', 'Órgãos compradores', 'quem compra mais no período')}
    ${it('v:portais', 'pt', 'Portais e modo de disputa', 'onde acontece cada certame')}
@@ -214,6 +281,67 @@ function vMais() {
    ${it('v:sobre', 'info', 'Sobre e termos de uso', `versão ${APP.v} · ${APP.ed}`)}</div>${sig()}`;
 }
 
+function vEmpresa() {
+  if (!(NUVEM && C.user)) return `${top('Empresa', 'CNPJ, CNAE e palavras-chave', 'mais')}<div class="empty">Entre na sua conta para cadastrar a empresa e as palavras-chave.</div>${sig()}`;
+  const e = EMP || {}, kw = kwList(), por = (OP && OP.por) || {}, sec = Array.isArray(e.cnaes) ? e.cnaes : [];
+  const cnt = p => { const k = Object.keys(por).find(x => x.toLowerCase() === p.toLowerCase()); return k != null ? por[k] : null; };
+  return `${top('Empresa', 'dados da empresa e pesquisa de oportunidades', 'mais')}
+  <div class="lab">Dados da empresa</div>
+  <div class="card">
+   <label class="lf"><span>CNPJ</span><div class="lfr"><input id="eCnpj" type="text" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" value="${esc(fmtCnpj(e.cnpj || ''))}"><button class="btn" data-act="ecnpj">Consultar</button></div></label>
+   ${e.razao ? `<dl class="par emp"><dt>Razão social</dt><dd>${esc(e.razao)}${e.fantasia ? ` <span class="og">· ${esc(e.fantasia)}</span>` : ''}</dd><dt>Situação na Receita</dt><dd>${esc(e.situacao || '—')}${e.municipio ? ` · ${esc(e.municipio)}/${esc(e.uf || '')}` : ''}</dd></dl>` : ''}
+   <label class="lf mt"><span>CNAE principal</span><input id="eCnae" type="text" inputmode="numeric" autocomplete="off" placeholder="0000-0/00" value="${esc(e.cnae || '')}"></label>
+   <p class="cnt" id="eCnaeD" style="margin-top:-6px">${e.cnae_desc ? esc(e.cnae_desc) : 'Não sabe o CNAE? Informe o CNPJ e toque em Consultar: o app busca os dados na Receita Federal.'}</p>
+   ${sec.length ? `<details class="cnaes"><summary class="cnt">${sec.length} CNAE${sec.length === 1 ? '' : 's'} secundário${sec.length === 1 ? '' : 's'}</summary><ul>${sec.map(c => `<li><b>${esc(c.codigo)}</b> ${esc(c.descricao)}</li>`).join('')}</ul></details>` : ''}
+   <button class="btn pri full mt" data-act="esave">Salvar dados da empresa</button><p class="msg" id="eMsg" role="status"></p>
+  </div>
+  <div class="lab lab-kw">Palavras-chave para pesquisa de oportunidades</div>
+  <div class="card">
+   <div class="kwin"><input id="kwIn" type="text" autocomplete="off" enterkeyhint="done" placeholder="Ex.: reagente, kit elisa, lâmina"><button class="btn" data-act="kwadd" aria-label="Adicionar palavra-chave">Adicionar</button></div>
+   <div class="kws">${kw.map((p, i) => { const n = cnt(p); return `<span class="kw">${esc(p)}${n != null ? `<i>${n}</i>` : ''}<button data-kwdel="${i}" aria-label="Remover ${esc(p)}">${SVG(IC.x, 14)}</button></span>`; }).join('') || '<p class="cnt" style="margin:4px 2px 0">Nenhuma palavra ainda. Use os termos que aparecem nos editais do seu ramo.</p>'}</div>
+   <p class="cnt" style="margin:12px 2px 0">${kw.length ? `${kw.length} palavra${kw.length === 1 ? '' : 's'} · ` : ''}sem limite de palavras. Separe várias por vírgula; use aspas para a expressão exata, como "kit elisa".</p>
+   ${BASE.length ? `<label class="sw mt"><div><b>Incluir toda a captação da equipe</b><small>desligado: mostra só os processos que contêm suas palavras</small></div><input type="checkbox" class="tg" id="kwEq" ${CFG.kwEquipe ? 'checked' : ''}></label>` : ''}
+   <button class="btn pri full mt" id="kwBusca" data-act="kwbusca"${S.opProg || !kw.length ? ' disabled' : ''}>Pesquisar oportunidades agora</button>
+   <p class="msg" id="opProg" role="status">${esc(opProgTxt())}</p>
+  </div>
+  <p class="cnt" style="margin-top:12px">Fonte: busca oficial do PNCP, só editais com recebimento de propostas aberto. A pesquisa se repete sozinha a cada 6 horas com o app aberto. Os editais encontrados aparecem no Painel, em Processos e na Agenda, com lembretes e marcações como os demais.</p>${sig()}`;
+}
+async function consultarCnpj() {
+  const c = $('#eCnpj').value.replace(/\D/g, ''), m = $('#eMsg');
+  if (c.length !== 14) { m.textContent = 'Informe os 14 dígitos do CNPJ.'; return; }
+  m.textContent = 'Consultando a Receita Federal…';
+  try {
+    const j = await C.empresa.cnpj(c);
+    const pat = { cnpj: j.cnpj, razao: j.razao, fantasia: j.fantasia, uf: j.uf, municipio: j.municipio, situacao: j.situacao, cnae: j.cnae, cnae_desc: j.cnae_desc, cnaes: j.cnaes || [] };
+    EMP = { ...(EMP || {}), ...pat, palavras: kwList() }; store.set('pp-emp', EMP);
+    try { const e = await C.empresa.salvar(pat); EMP = { ...EMP, ...e }; store.set('pp-emp', EMP); } catch (e) { toast('Dados guardados neste aparelho; não foi possível enviar à nuvem'); }
+    render(true); const mm = $('#eMsg'); if (mm) mm.textContent = `Dados da Receita Federal carregados (${j.fonte.replace(/^Receita Federal \(dados abertos\) via /, 'via ')}).`;
+  } catch (e) { m.textContent = e.message || String(e); }
+}
+async function salvarEmpresa() {
+  const m = $('#eMsg'), c = $('#eCnpj').value.replace(/\D/g, ''), cn = $('#eCnae').value.trim();
+  if (c && c.length !== 14) { m.textContent = 'O CNPJ precisa ter 14 dígitos.'; return; }
+  if (cn && !/^\d{4}-?\d\/?\d{2}$/.test(cn)) { m.textContent = 'CNAE no formato 0000-0/00.'; return; }
+  const d = cn.replace(/\D/g, ''), cnae = d ? `${d.slice(0, 4)}-${d[4]}/${d.slice(5)}` : '';
+  const pat = { cnpj: c, cnae };
+  if (!EMP || EMP.cnpj !== c) Object.assign(pat, { razao: '', fantasia: '', uf: '', municipio: '', situacao: '', cnaes: [] });
+  if (!EMP || EMP.cnae !== cnae) pat.cnae_desc = '';
+  m.textContent = 'Salvando…';
+  EMP = { ...(EMP || {}), ...pat, palavras: kwList() }; store.set('pp-emp', EMP);
+  try { const e = await C.empresa.salvar(pat); EMP = { ...EMP, ...e }; store.set('pp-emp', EMP); render(true); const mm = $('#eMsg'); if (mm) mm.textContent = 'Dados da empresa salvos.'; }
+  catch (e) { m.textContent = 'Guardado neste aparelho; não foi possível enviar à nuvem: ' + (e.message || e); }
+}
+function kwAdicionar() {
+  const i = $('#kwIn'), txt = i.value;
+  const novas = (txt.match(/"[^"]+"|[^,;\n]+/g) || []).map(x => x.trim()).filter(Boolean);
+  if (!novas.length) { i.focus(); return; }
+  const antes = kwList().length;
+  kwDefinir([...kwList(), ...novas]);
+  const n = kwList().length - antes;
+  toast(n ? `${n} palavra${n === 1 ? '' : 's'}-chave adicionada${n === 1 ? '' : 's'}` : 'Essa palavra já está na lista');
+  setTimeout(() => { const x = $('#kwIn'); if (x) x.focus(); }, 60);
+}
+
 function vOrgaos() {
   const m = new Map; scope().forEach(r => { const o = m.get(r.org) || { n: 0, v: 0, uf: r.uf, mu: r.mu }; o.n++; o.v += r.val || 0; m.set(r.org, o); });
   const l = [...m].sort((a, b) => b[1].n - a[1].n || b[1].v - a[1].v);
@@ -228,6 +356,7 @@ function vParametros() {
     ? [['Origem', 'Planilha importada neste aparelho'], ['Arquivos', meta.arquivos || '—'], ['Janela de encerramento', meta.periodo], ['Importado em', meta.gerado], ['Registros', `${D.length} processos (SP ${D.filter(r => r.g === 'SP').length} · MG/GO/PR/SC/MS ${D.filter(r => r.g !== 'SP').length})`]]
     : [['Janela de encerramento', meta.periodo], ['Gerado em', meta.gerado], ['Regra da janela', 'Início = data de execução + 3 dias; período fixo (janelaFixa) nesta rodada.'], ['Fonte', 'API de Consulta do PNCP — /v1/contratacoes/proposta (todas as modalidades com recebimento de propostas aberto).'], ['Portais cobertos', 'Todos que publicam no PNCP (Lei 14.133/2021, arts. 54 e 174): Compras.gov.br, BLL, BNC, Portal de Compras Públicas, BBMNET etc.'], ['Registros lidos', '13.602 no PNCP; 11.662 dentro da janela'], ['Selecionados', '274 pelos filtros Effecti (SP 114 · MG/GO/PR/SC/MS 160)'], ['Aviso', 'Triagem por IA incompleta: os 10 lotes falharam por limite de uso. Todos os processos estão como NAO_AVALIADO.']];
   if (meta.origem === 'nuvem') p.splice(0, p.length, ['Origem', 'Nuvem da equipe (Supabase), atualizada em tempo real'], ['Captação', meta.fonte || '—'], ['Janela de encerramento', meta.periodo || '—'], ['Gerado em', meta.gerado || '—'], ['Arquivos', meta.arquivos || '—'], ['Registros', `${D.length} processos (SP ${D.filter(r => r.g === 'SP').length} · MG/GO/PR/SC/MS ${D.filter(r => r.g !== 'SP').length})`]);
+  if (kwList().length) p.push(['Palavras-chave', kwList().join(' · ')], ['Pesquisa por palavras-chave', `${opProgTxt()}. Busca oficial do PNCP, editais com recebimento de propostas aberto. ${CFG.kwEquipe ? 'A captação da equipe aparece inteira.' : 'Da captação da equipe, aparecem só os processos com alguma das palavras.'}`]);
   p.push(['Marcações', NUVEM && C.user ? 'Situação, resultado e observações são da equipe e sincronizam em tempo real entre todos os aparelhos. Favoritos ★ são de cada usuário. Sem internet, as alterações ficam guardadas e são enviadas quando a conexão voltar.' : 'Situações, resultados, observações e favoritos ficam salvos neste aparelho. Use “Backup das marcações” para guardar ou levar a outro aparelho.']);
   return `${top('Parâmetros', 'rastreabilidade da captação', 'mais')}<div class="card"><dl class="par">${p.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div>${sig()}`;
 }
@@ -252,7 +381,7 @@ const TERMOS = [
   ['Licença concedida', `O Titular concede a cada assinante que ativar o software por período de teste, assinatura paga ou chave de registro licença de uso não exclusiva, intransferível, revogável e sem direito de sublicenciar, vinculada à sua conta (e-mail e senha), válida pelo prazo do teste ou da assinatura contratada.`],
   ['Assinatura, pagamento e renovação', `A conta nova pode ter um período de teste gratuito, informado no cadastro. Depois dele, o acesso depende de assinatura paga ou de chave de registro. A assinatura é contratada no próprio app, nos planos mensal, trimestral, semestral ou anual, com os valores exibidos no momento da contratação, e cobrada de forma recorrente e automática ${PLAYC ? 'pelo Google Play, conforme os termos da Play Store' : 'pelo Mercado Pago, que processa o pagamento'}; o Titular não recebe nem armazena dados de cartão. Cada pagamento aprovado mantém o acesso pelo período do plano. O assinante pode cancelar a renovação a qualquer momento ${PLAYC ? 'em Play Store › Pagamentos e assinaturas' : 'em Mais › Assinatura'}; o acesso continua até o fim do período já pago. A conta e os dados podem ser excluídos a qualquer momento em Mais › Excluir conta. A chave de registro, fornecida pelo Titular, tem prazo próprio, contado da ativação ou somado ao prazo vigente, e só pode ser usada uma vez. Vencido o prazo, o acesso fica suspenso até a renovação; as marcações do assinante são preservadas. É proibido compartilhar a conta ou a chave com terceiros. Nas contratações feitas a distância, o assinante pode exercer o direito de arrependimento em até 7 dias, nos termos do art. 49 do Código de Defesa do Consumidor.`],
   ['Restrições', 'Sem autorização prévia e por escrito do Titular, é proibido: (a) copiar, reproduzir ou distribuir o software, salvo uma cópia de segurança; (b) vender, alugar, emprestar, ceder ou disponibilizar o software a terceiros, inclusive como serviço; (c) modificar, traduzir, adaptar ou criar obras derivadas; (d) descompilar, fazer engenharia reversa ou desmontar o software, salvo nos casos permitidos em lei; (e) remover ou alterar avisos de direitos autorais, marcas ou créditos.'],
-  ['Dados e privacidade', 'Os dados de licitações exibidos vêm de fontes públicas, em especial o Portal Nacional de Contratações Públicas (PNCP), nos termos da Lei nº 14.133/2021. Quando a sincronização em nuvem está ativada, o nome, o e-mail de acesso, os dados da assinatura e as marcações (situação, resultado, observações e favoritos) são armazenados em servidor contratado pelo Titular (Supabase), acessível apenas ao próprio usuário, à sua equipe e ao Titular, com a finalidade exclusiva de prestar o serviço, sincronizar os aparelhos e controlar as assinaturas, nos termos da Lei nº 13.709/2018 (LGPD). Sem a nuvem, as marcações ficam somente no aparelho em uso. Em ambos os casos, cabe ao Usuário manter cópias por meio da exportação de relatórios ou do backup das marcações.'],
+  ['Dados e privacidade', 'Os dados de licitações exibidos vêm de fontes públicas, em especial o Portal Nacional de Contratações Públicas (PNCP), nos termos da Lei nº 14.133/2021. A pesquisa por palavras-chave usa a busca pública do PNCP e é feita a partir do aparelho do Usuário; os editais encontrados ficam guardados no aparelho. Quando a sincronização em nuvem está ativada, o nome, o e-mail de acesso, os dados da assinatura, os dados da empresa informados pelo próprio Usuário (CNPJ, razão social e CNAE, que podem ser consultados nos dados abertos da Receita Federal a pedido do Usuário), as palavras-chave de pesquisa e as marcações (situação, resultado, observações e favoritos) são armazenados em servidor contratado pelo Titular (Supabase), acessível apenas ao próprio usuário, à sua equipe e ao Titular, com a finalidade exclusiva de prestar o serviço, sincronizar os aparelhos e controlar as assinaturas, nos termos da Lei nº 13.709/2018 (LGPD). Sem a nuvem, as marcações ficam somente no aparelho em uso. Em ambos os casos, cabe ao Usuário manter cópias por meio da exportação de relatórios ou do backup das marcações.'],
   ['Isenção de garantias', 'O software é fornecido "no estado em que se encontra", sem garantia de funcionamento ininterrupto ou livre de erros. As informações exibidas e os lembretes não substituem a leitura integral do edital, do termo de referência e dos avisos oficiais. Datas, horários e condições devem sempre ser conferidos no portal oficial de cada contratação.'],
   ['Limitação de responsabilidade', 'Na máxima extensão permitida pela lei, o Titular não responde por perda de prazo, desclassificação, inabilitação, lucros cessantes ou outros danos indiretos decorrentes do uso ou da impossibilidade de uso do software, inclusive falha na entrega de notificações, nem por falhas ou indisponibilidade das fontes públicas de dados.'],
   ['Componentes de terceiros', 'O software inclui bibliotecas e fontes de código aberto, licenciadas por seus autores sob as licenças indicadas em "Avisos de terceiros". Para esses componentes, prevalecem as respectivas licenças.'],
@@ -283,8 +412,8 @@ function vSobre() {
   <div class="card"><h2>Avisos de terceiros</h2><dl class="par">${TERC.map(r => `<dt>${esc(r[0])} ${esc(r[1])} · ${esc(r[2])}</dt><dd>${esc(r[4])} — ${esc(r[3])}</dd>`).join('')}</dl></div>${sig()}`;
 }
 
-const V = { painel: vPainel, processos: vProcessos, agenda: vAgenda, mais: vMais, orgaos: vOrgaos, portais: vPortais, parametros: vParametros, lembretes: vLembretes, sobre: vSobre, admin: vAdmin };
-const SUB = ['orgaos', 'portais', 'parametros', 'lembretes', 'sobre', 'admin'];
+const V = { painel: vPainel, processos: vProcessos, agenda: vAgenda, mais: vMais, empresa: vEmpresa, orgaos: vOrgaos, portais: vPortais, parametros: vParametros, lembretes: vLembretes, sobre: vSobre, admin: vAdmin };
+const SUB = ['empresa', 'orgaos', 'portais', 'parametros', 'lembretes', 'sobre', 'admin'];
 const TAB = v => SUB.includes(v) ? 'mais' : v;
 
 function render(keepScroll) {
@@ -325,7 +454,7 @@ function openDet(k) {
   <div class="sect"><h3>Situação <span class="saved" id="svd">salvo</span></h3><div class="stg" id="dst">${STS.map(s => `<button data-st="${esc(s)}" class="${stc(s)}${s === e.st ? ' on' : ''}">${esc(s)}</button>`).join('')}</div></div>
   <div class="sect"><h3>Resultado</h3><div class="stg" id="dvn">${['Vencido', 'Não Vencido'].map(s => `<button data-vn="${s}" class="${s === 'Vencido' ? 's2' : 's3'}${s === e.vn ? ' on' : ''}">${s}</button>`).join('')}</div></div>
   <div class="sect"><h3>Observações</h3><textarea id="dob" rows="4" placeholder="Marca/modelo ofertado, preço, pendências de habilitação…">${esc(e.obs)}</textarea></div>
-  <div class="sect"><dl class="kv">${row('Encerramento', dt(r.df))}${row('Abertura', dt(r.ab))}${row('Processo', r.n)}${row('Proc. administrativo', r.pa)}${row('Valor estimado', r.val ? brl(r.val) : '')}${row('Modo de disputa', r.md)}${row('SRP', r.srp)}${row('Portal', r.pt)}${PLAYC ? '' : row('Termos Effecti', r.tm)}${row('Relevância (IA)', r.rel)}${row('Exclusividade ME/EPP', r.me)}${row('Situação no PNCP', r.sit)}${PLAYC ? '' : row('Pasta local', r.dir)}${row('Nº controle PNCP', r.ctl)}</dl></div>
+  <div class="sect"><dl class="kv">${row('Encerramento', dt(r.df))}${row('Abertura', dt(r.ab))}${row('Processo', r.n)}${row('Proc. administrativo', r.pa)}${row('Valor estimado', r.val ? brl(r.val) : '')}${row('Modo de disputa', r.md)}${row('SRP', r.srp)}${row('Portal', r.pt)}${r.fonte === 'palavras-chave' ? row('Palavras-chave', r.tm) : PLAYC ? '' : row('Termos Effecti', r.tm)}${row('Relevância (IA)', r.rel)}${row('Exclusividade ME/EPP', r.me)}${row('Situação no PNCP', r.sit)}${PLAYC ? '' : row('Pasta local', r.dir)}${row('Nº controle PNCP', r.ctl)}</dl></div>
   <div class="lk">${r.lp ? `<button class="btn pri" data-url="${esc(r.lp)}">${SVG(IC.link, 18)} Abrir no PNCP</button>` : ''}${r.ld && r.ld !== '—' ? `<button class="btn" data-url="${esc(r.ld)}">${SVG(IC.link, 18)} Portal de disputa</button>` : ''}</div>
   <p class="cnt" style="margin-top:16px;text-align:center">Confira datas e condições no portal oficial antes de agir.</p>`;
   $('#det').classList.add('op'); $('#detPn').scrollTop = 0;
@@ -422,14 +551,14 @@ async function importFiles(files) {
   }
   if (!out.length) { toast('Nenhum processo encontrado na planilha'); return; }
   const gs = new Set(out.map(r => r.g));
-  D = D.filter(r => !gs.has(r.g)).concat(out);
-  if (!per) { const s = D.map(r => r.df).sort(); per = fdt(s[0]).slice(0, 10) + ' a ' + fdt(s[s.length - 1]).slice(0, 10); }
+  BASE = BASE.filter(r => !gs.has(r.g)).concat(out); compor();
+  if (!per) { const s = BASE.map(r => r.df).sort(); per = fdt(s[0]).slice(0, 10) + ' a ' + fdt(s[s.length - 1]).slice(0, 10); }
   meta = { periodo: per, gerado: new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), origem: 'importado', arquivos: names.join(', ') };
   if (NUVEM && C.user) {
     try { await C.pushImport(out, [...gs], meta); meta.origem = 'nuvem'; meta.fonte = 'importado'; toast(`${out.length} processos importados e publicados para a equipe`); }
     catch (e) { toast('Importado neste aparelho, mas não enviado à nuvem: ' + (e.message || e)); }
-    store.set('pp-data', { D, meta });
-  } else if (!store.set('pp-data', { D, meta })) toast('Importado, mas sem espaço para guardar no aparelho');
+    store.set('pp-data', { D: BASE, meta });
+  } else if (!store.set('pp-data', { D: BASE, meta })) toast('Importado, mas sem espaço para guardar no aparelho');
   else toast(`${out.length} processos importados (${[...gs].join(' + ')})`);
   scheduleSoon(); go('painel');
 }
@@ -528,11 +657,12 @@ function syncDet(k, remoto) {
   if (remoto) toast('Atualizado por outro usuário');
 }
 let svT = null;
-const saveData = () => { clearTimeout(svT); svT = setTimeout(() => store.set('pp-data', { D, meta }), 500); };
+function limparLocal() { ['pp-data', 'pp-ed', 'pp-fav', 'pp-emp', 'pp-oport'].forEach(store.del); BASE = window.PREGOES_DATA || []; EMP = null; OP = null; meta = { ...META0 }; ED = {}; FAV = {}; compor(); }
+const saveData = () => { clearTimeout(svT); svT = setTimeout(() => store.set('pp-data', { D: BASE, meta }), 500); };
 const cloudHooks = {
-  getLocal: () => ({ D, meta, ED, FAV }),
+  getLocal: () => ({ D: BASE, meta, ED, FAV }),
   onFull({ D: nd, meta: nm, ED: ne, FAV: nf }) {
-    if (nd) { D = nd; meta = nm || meta; store.set('pp-data', { D, meta }); }
+    if (nd) { BASE = nd; meta = nm || meta; store.set('pp-data', { D: BASE, meta }); compor(); }
     ED = ne; FAV = nf; saveEd(); store.set('pp-fav', FAV);
     if (S.det) syncDet(S.det);
     refresh();
@@ -544,17 +674,26 @@ const cloudHooks = {
   onFav(k, on) { if (on) FAV[k] = 1; else delete FAV[k]; store.set('pp-fav', FAV); syncDet(k); refresh(); },
   onProc(k, r) {
     if (meta.origem !== 'nuvem') { meta = { ...meta, origem: 'nuvem' }; }
-    const i = D.findIndex(x => key(x) === k);
-    if (!r) { if (i >= 0) D.splice(i, 1); }
-    else if (i >= 0) D[i] = r; else D.push(r);
-    saveData(); refresh();
+    const i = BASE.findIndex(x => key(x) === k);
+    if (!r) { if (i >= 0) BASE.splice(i, 1); }
+    else if (i >= 0) BASE[i] = r; else BASE.push(r);
+    compor(); saveData(); refresh();
   },
   onMeta(m) { meta = { ...meta, ...m }; saveData(); refresh(); },
+  onEmpresa(e) {
+    const loc = EMP;
+    EMP = e ? { ...e, palavras: e.palavras || [] } : (loc && loc.palavras && loc.palavras.length ? loc : { palavras: [] });
+    // palavras criadas sem internet e ainda não enviadas: leva para a nuvem
+    if (!e && loc && loc.palavras && loc.palavras.length) C.empresa.salvar({ palavras: loc.palavras }).catch(() => {});
+    store.set('pp-emp', EMP); compor(); refresh();
+    if (!kwList().length && !C.isAdmin() && !store.get('pp-kw-dica-' + (C.user && C.user.id), 0)) { store.set('pp-kw-dica-' + (C.user && C.user.id), 1); setTimeout(() => toast('Cadastre suas palavras-chave em Mais › Empresa e palavras-chave'), 3200); }
+    if (opVelho()) pesquisarOport(true);
+  },
   onStatus() { const e = $('#cloudSt'); if (e) e.textContent = C.statusTxt(); },
   onToast: toast,
   onExpired() { C.showRenew(entrouNaNuvem); },
-  onSignedOut() { ['pp-data', 'pp-ed', 'pp-fav'].forEach(store.del); D = window.PREGOES_DATA || []; meta = { ...META0 }; ED = {}; FAV = {}; go('painel'); C.showLogin(entrouNaNuvem); },
-  onBlocked() { C.signOut().then(() => { ['pp-data', 'pp-ed', 'pp-fav'].forEach(store.del); C.showLogin(entrouNaNuvem, 'Seu acesso está desativado. Fale com o administrador.'); }); }
+  onSignedOut() { limparLocal(); go('painel'); C.showLogin(entrouNaNuvem); },
+  onBlocked() { C.signOut().then(() => { limparLocal(); render(); C.showLogin(entrouNaNuvem, 'Seu acesso está desativado. Fale com o administrador.'); }); }
 };
 function openPass() {
   $('#accPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Alterar senha</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
@@ -749,7 +888,7 @@ async function savePassAdm() {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-tab],[data-go],[data-k],[data-act],[data-grp],[data-day],[data-jump],[data-org],[data-url],[data-st],[data-vn],[data-f],[data-h],[data-s],[data-close],[data-adias]');
+  const t = ev.target.closest('[data-tab],[data-go],[data-k],[data-act],[data-grp],[data-day],[data-jump],[data-org],[data-url],[data-st],[data-vn],[data-f],[data-h],[data-s],[data-close],[data-adias],[data-kwdel]');
   if (!t) return;
   const d = t.dataset;
   if (d.close !== undefined) { closeSheets(); return; }
@@ -769,6 +908,7 @@ document.addEventListener('click', async ev => {
   if (d.h) { const h = +d.h; CFG.hrs = CFG.hrs.includes(h) ? CFG.hrs.filter(x => x !== h) : [...CFG.hrs, h].sort((a, b) => b - a); t.classList.toggle('on'); saveCfg(); return; }
   if (d.s) { const s = d.s; CFG.sts = CFG.sts.includes(s) ? CFG.sts.filter(x => x !== s) : [...CFG.sts, s]; t.classList.toggle('on'); saveCfg(); return; }
   if (d.k) { openDet(d.k); return; }
+  if (d.kwdel !== undefined) { const l = [...kwList()], [x] = l.splice(+d.kwdel, 1); kwDefinir(l); if (x) toast(`“${x}” removida`); return; }
   if (d.adias) { document.querySelectorAll('#admDias button').forEach(x => x.classList.toggle('on', x === t)); return; }
   const a = d.act;
   if (a.startsWith('v:')) { go(a.slice(2)); return; }
@@ -790,13 +930,17 @@ document.addEventListener('click', async ev => {
     case 'backup': backup(); break;
     case 'restore': $('#fJson').click(); break;
     case 'reset':
-      if (confirm('Voltar aos dados originais do app? A planilha importada será descartada (as marcações continuam).')) { store.del('pp-data'); D = window.PREGOES_DATA || []; meta = { ...META0 }; scheduleSoon(); go('painel'); toast('Dados originais restaurados'); }
+      if (confirm('Voltar aos dados originais do app? A planilha importada será descartada (as marcações continuam).')) { store.del('pp-data'); BASE = window.PREGOES_DATA || []; compor(); meta = { ...META0 }; scheduleSoon(); go('painel'); toast('Dados originais restaurados'); }
       break;
     case 'ntest': if (!N.notif.available) { toast('Disponível no app instalado no Android'); break; } if (await N.notif.ensurePermission()) { await N.notif.test(); toast('Notificação de teste em 3 segundos'); } else toast('Permita as notificações nas configurações do Android'); break;
     case 'tcopy': { const tx = `TERMOS DE LICENÇA DE USO — ${APP.nome.toUpperCase()}\nVersão ${APP.termosV} · ${APP.termosData}\n\n` + TERMOS.map(([a, b], i) => `${i + 1}. ${a}. ${b}`).join('\n\n') + `\n\n${AVISO}\n\n© 2026 ${APP.titular}. Todos os direitos reservados.`; toast(await N.copy(tx) ? 'Termos copiados' : 'Não foi possível copiar'); break; }
     case 'taccept': tosAccept(); break;
     case 'tread': $('#tos').classList.remove('op'); go('sobre'); break;
     case 'csync': C.load(true); toast('Sincronizando…'); break;
+    case 'ecnpj': consultarCnpj(); break;
+    case 'esave': salvarEmpresa(); break;
+    case 'kwadd': kwAdicionar(); break;
+    case 'kwbusca': pesquisarOport(); atualizaProg(); break;
     case 'cpass': openPass(); break;
     case 'crenew': openRenew(); break;
     case 'cdel': openExcluir(); break;
@@ -822,8 +966,7 @@ document.addEventListener('click', async ev => {
     case 'cout':
       if (confirm('Sair da conta neste aparelho? As marcações continuam salvas na nuvem.')) {
         await C.signOut();
-        ['pp-data', 'pp-ed', 'pp-fav'].forEach(store.del);
-        D = window.PREGOES_DATA || []; meta = { ...META0 }; ED = {}; FAV = {};
+        limparLocal();
         closeSheets(); go('painel'); scheduleSoon();
         C.showLogin(entrouNaNuvem);
       }
@@ -833,6 +976,7 @@ document.addEventListener('click', async ev => {
 document.addEventListener('input', ev => {
   const id = ev.target.id;
   if (id === 'q') { S.Q.q = ev.target.value; clearTimeout(S._qt); S._qt = setTimeout(renderList, 120); return; }
+  if (id === 'eCnpj') { const v = fmtCnpj(ev.target.value); if (v !== ev.target.value) ev.target.value = v; return; }
   if (id === 'dob') { const v = ev.target.value; clearTimeout(S._ot); S._ot = setTimeout(() => setEd({ obs: v }), 400); }
 });
 document.addEventListener('change', async ev => {
@@ -841,11 +985,12 @@ document.addEventListener('change', async ev => {
   if (map[id]) { S.Q[map[id]] = v || (id === 'fsort' ? 'df' : ''); renderList(); return; }
   if (id === 'cOn') { CFG.on = ev.target.checked; saveCfg(); if (CFG.on && N.notif.available) { const ok = await N.notif.ensurePermission(); if (!ok) { CFG.on = false; ev.target.checked = false; store.set('pp-cfg', CFG); toast('Permita as notificações nas configurações do Android'); } } setTimeout(() => render(true), 900); return; }
   if (id === 'cFav') { CFG.fav = ev.target.checked; saveCfg(); return; }
+  if (id === 'kwEq') { CFG.kwEquipe = ev.target.checked; saveCfg(); compor(); render(true); return; }
   if (id === 'cEx') { CFG.exact = ev.target.checked; saveCfg(); if (CFG.exact && N.notif.available && !(await N.notif.exactGranted())) { toast('Ative “Alarmes e lembretes” para o app'); N.notif.openExactSettings(); } return; }
   if (id === 'fXlsx' && ev.target.files.length) { await importFiles([...ev.target.files]); ev.target.value = ''; return; }
   if (id === 'fJson' && ev.target.files.length) { await restore(ev.target.files[0]); ev.target.value = ''; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); if (e.key === 'Enter' && e.target.id === 'q') e.target.blur(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); if (e.key === 'Enter' && e.target.id === 'q') e.target.blur(); if (e.key === 'Enter' && e.target.id === 'kwIn') { e.preventDefault(); kwAdicionar(); } if (e.key === 'Enter' && e.target.id === 'eCnpj') { e.preventDefault(); consultarCnpj(); } });
 
 function back() {
   if (closeSheets()) return true;
@@ -870,7 +1015,7 @@ function tick() {
   dot();
 }
 setInterval(tick, 30000);
-N.onResume(() => { if (!document.querySelector('.sheet.op')) render(true); else tick(); if (NUVEM) C.resume(); });
+N.onResume(() => { if (!document.querySelector('.sheet.op')) render(true); else tick(); if (NUVEM) C.resume(); if (NUVEM && C.user && opVelho()) pesquisarOport(true); });
 
 /* início */
 const h0 = location.hash.slice(1); if (V[h0]) S.view = h0;

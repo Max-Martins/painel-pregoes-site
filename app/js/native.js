@@ -139,5 +139,21 @@
     plug('App').addListener('resume', fn);
   }
 
-  window.NATIVE = { isNative, saveShare, shareText, copy, openUrl, notif, onBack, onResume };
+  /** GET que devolve JSON. No Android usa o HTTP nativo (sai pela internet do aparelho, sem CORS). */
+  async function getJson(url, ms) {
+    ms = ms || 25000;
+    if (isNative) {
+      const r = await plug('CapacitorHttp').request({ method: 'GET', url, headers: { Accept: 'application/json' }, connectTimeout: ms, readTimeout: ms });
+      if (r.status < 200 || r.status >= 300) throw new Error('HTTP ' + r.status);
+      return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+    }
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ac.signal, headers: { Accept: 'application/json' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+
+  window.NATIVE = { isNative, saveShare, shareText, copy, openUrl, notif, onBack, onResume, getJson };
 })();

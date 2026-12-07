@@ -142,6 +142,7 @@
           all('favoritos', 'k', q => q.eq('user_id', user.id)),
           sb.from('captacao').select('periodo,gerado,origem,arquivos').eq('id', 1).maybeSingle().then(r => { if (r.error) throw r.error; return r.data; })
         ]);
+        lerEmpresa().then(e => { if (H.onEmpresa) H.onEmpresa(e); }).catch(() => {});
 
         // Primeiro login neste aparelho: leva para a nuvem as marcações que só existiam aqui.
         const migKey = 'pp-migrado-' + user.id;
@@ -626,9 +627,30 @@
     return h ? `Sincronizado em tempo real · ${h}` : 'Conectado';
   }
 
+  /* ---------------------------------------------------------------- empresa e palavras-chave (v1.7) */
+  const EMP_COLS = 'cnpj,razao,fantasia,uf,municipio,situacao,cnae,cnae_desc,cnaes,palavras,atualizado_em';
+  async function lerEmpresa() {
+    if (!user) return null;
+    const { data, error } = await sb.from('empresas').select(EMP_COLS).eq('user_id', user.id).maybeSingle();
+    if (error) throw new Error(msgErro(error));
+    return data;
+  }
+  const empresa = {
+    ler: lerEmpresa,
+    /** Grava o perfil da empresa e as palavras-chave (sincroniza entre os aparelhos do usuário). */
+    async salvar(patch) {
+      const linha = { user_id: user.id, ...patch, atualizado_em: new Date().toISOString() };
+      const { data, error } = await sb.from('empresas').upsert(linha, { onConflict: 'user_id' }).select(EMP_COLS).single();
+      if (error) throw new Error(msgErro(error));
+      return data;
+    },
+    /** Consulta o CNPJ nos dados abertos da Receita Federal (razão social, situação, CNAE). */
+    async cnpj(cnpj) { return chamarFuncao({ acao: 'cnpj', cnpj }, await tokenAtual(), 'oportunidades'); }
+  };
+
   window.CLOUD = {
     enabled, init, load, showLogin, signOut, changePassword, pushMarc, pushFav, pushImport,
-    isAdmin, nome, statusTxt, salvarNome, ativarComChave, renovar, showRenew, vencido, diasRestantes, adm, pag, planosHTML,
+    isAdmin, nome, statusTxt, salvarNome, ativarComChave, renovar, showRenew, vencido, diasRestantes, adm, pag, planosHTML, empresa,
     get perfil() { return perfil; },
     get user() { return user; }, get email() { return user && user.email; }, get state() { return state; },
     resume() { if (user) { flushSoon(); load(false); } }
