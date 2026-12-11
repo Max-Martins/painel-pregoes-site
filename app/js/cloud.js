@@ -628,7 +628,7 @@
   }
 
   /* ---------------------------------------------------------------- empresa e palavras-chave (v1.7) */
-  const EMP_COLS = 'cnpj,razao,fantasia,uf,municipio,situacao,cnae,cnae_desc,cnaes,palavras,atualizado_em';
+  const EMP_COLS = 'cnpj,razao,fantasia,uf,municipio,situacao,cnae,cnae_desc,cnaes,palavras,periodo_de,periodo_ate,atualizado_em';
   async function lerEmpresa() {
     if (!user) return null;
     const { data, error } = await sb.from('empresas').select(EMP_COLS).eq('user_id', user.id).maybeSingle();

@@ -85,7 +85,19 @@
     return window.XLSX.read(await file.arrayBuffer(), { cellDates: true });
   }
 
+  /** Planilha genérica: título, linha de informação, cabeçalho com filtro e larguras. */
+  async function tabela(titulo, info, cols, rows, larg, aba) {
+    if (!window.XLSX) await loadJS(LIB.xlsx);
+    const XL = window.XLSX, ws = XL.utils.aoa_to_sheet([[titulo], [info], [], cols, ...rows]);
+    ws['!cols'] = cols.map((c, i) => ({ wch: (larg && larg[i]) || Math.max(10, Math.min(50, c.length + 4)) }));
+    ws['!autofilter'] = { ref: XL.utils.encode_range({ s: { r: 3, c: 0 }, e: { r: 3 + rows.length, c: cols.length - 1 } }) };
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.min(cols.length - 1, 6) } }, { s: { r: 1, c: 0 }, e: { r: 1, c: Math.min(cols.length - 1, 6) } }];
+    const wb = XL.utils.book_new(); XL.utils.book_append_sheet(wb, ws, (aba || 'Dados').slice(0, 31));
+    return new Blob([XL.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
   window.EXPORT = {
+    tabela,
     build: (f, R, info) => f === 'pdf' ? pdf(R, info) : f === 'xlsx' ? xlsx(R, info) : f === 'docx' ? docx(R, info) : f === 'csv' ? csv(R) : html(R, info),
     readXlsx, COLS
   };

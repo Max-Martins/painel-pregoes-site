@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="img/icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="description" content="Painel de Pregões: licitações do PNCP com prazos, agenda, análise e sincronização na nuvem.">
-<link rel="stylesheet" href="css/app.css?v=1.7.0">
+<link rel="stylesheet" href="css/app.css?v=1.8.0">
 </head>
 <body>
 <div id="app"><div class="empty">Carregando processos…</div></div>
@@ -19,30 +19,37 @@
  <button data-tab="painel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg>Painel</button>
  <button data-tab="processos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h4"/></svg>Processos</button>
  <button data-tab="agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Agenda<span class="dot hide" id="agDot"></span></button>
+ <button data-tab="produtos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>Produtos</button>
  <button data-tab="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mais</button>
 </nav>
 
 <div class="sheet" id="det"><div class="sh" data-close></div><div class="pn" id="detPn" role="dialog" aria-modal="true"></div></div>
 <div class="sheet mid" id="exp"><div class="sh" data-close></div><div class="pn" id="expPn" role="dialog" aria-modal="true"></div></div>
 <div class="sheet mid" id="tos"><div class="sh"></div><div class="pn" id="tosPn" role="dialog" aria-modal="true"></div></div>
+<div class="sheet" id="its"><div class="sh" data-close></div><div class="pn" id="itPn" role="dialog" aria-modal="true" aria-label="Item do edital"></div></div>
+<div class="sheet mid" id="perS"><div class="sh" data-close></div><div class="pn" id="perPn" role="dialog" aria-modal="true" aria-label="Período"></div></div>
+<div class="sheet mid" id="plS"><div class="sh" data-close></div><div class="pn" id="plPn" role="dialog" aria-modal="true" aria-label="Conferir NOSSA PLANILHA"></div></div>
 <div class="sheet mid" id="acc"><div class="sh" data-close></div><div class="pn" id="accPn" role="dialog" aria-modal="true"></div></div>
 <div class="login hide" id="login" role="dialog" aria-modal="true" aria-label="Entrar"></div>
 <div class="toast" id="toast" role="status"></div>
 
 <input type="file" id="fXlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
 <input type="file" id="fJson" accept=".json,application/json" hidden>
+<input type="file" id="fKw" accept=".txt,.csv,.xlsx,.xls,.ods,text/plain,text/csv" hidden>
+<input type="file" id="fPl" accept=".xlsx,.xls,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden>
 
-<script src="libs/capacitor.js?v=1.7.0"></script>
-<script src="data/dados.js?v=1.7.0"></script>
-<script src="js/native.js?v=1.7.0"></script>
-<script src="js/export.js?v=1.7.0"></script>
-<script src="js/oportunidades.js?v=1.7.0"></script>
-<script src="js/canal.js?v=1.7.0" onerror="window.PP_CANAL=window.PP_CANAL||'direto'"></script>
-<script src="js/play.js?v=1.7.0"></script>
-<script src="libs/qrcode.js?v=1.7.0"></script>
-<script src="libs/supabase.js?v=1.7.0"></script>
-<script src="js/config.js?v=1.7.0"></script>
-<script src="js/cloud.js?v=1.7.0"></script>
-<script src="js/app.js?v=1.7.0"></script>
+<script src="libs/capacitor.js?v=1.8.0"></script>
+<script src="data/dados.js?v=1.8.0"></script>
+<script src="js/native.js?v=1.8.0"></script>
+<script src="js/export.js?v=1.8.0"></script>
+<script src="js/oportunidades.js?v=1.8.0"></script>
+<script src="js/produtos.js?v=1.8.0"></script>
+<script src="js/canal.js?v=1.8.0" onerror="window.PP_CANAL=window.PP_CANAL||'direto'"></script>
+<script src="js/play.js?v=1.8.0"></script>
+<script src="libs/qrcode.js?v=1.8.0"></script>
+<script src="libs/supabase.js?v=1.8.0"></script>
+<script src="js/config.js?v=1.8.0"></script>
+<script src="js/cloud.js?v=1.8.0"></script>
+<script src="js/app.js?v=1.8.0"></script>
 </body>
 </html>

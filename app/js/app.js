@@ -4,8 +4,8 @@
 (function () {
 'use strict';
 const PLAYC = window.PP_CANAL === 'play';
-const APP = { nome: 'Painel de Pregões', v: '1.7.0', build: '2026.12.07', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.6', termosData: '07/12/2026' };
-const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD;
+const APP = { nome: 'Painel de Pregões', v: '1.8.0', build: '2026.12.11', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.6', termosData: '07/12/2026' };
+const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD, PR = window.PROD;
 const NUVEM = !!(C && C.enabled);
 
 /* ---------- utilidades ---------- */
@@ -42,6 +42,8 @@ const IC = {
   shield: '<path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/>',
   cloud: '<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/>', key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
   out: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+  box: '<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>'
 };
 
@@ -63,7 +65,8 @@ let meta = saved && saved.meta ? saved.meta : { ...META0 };
 let ED = store.get('pp-ed', null) || store.get('pregoes-ed-local', {}) || {};
 let FAV = store.get('pp-fav', {});
 let CFG = Object.assign({ on: false, hrs: [24, 2], sts: ['Em análise', 'Participar', 'Proposta enviada', 'Aguardando sessão', 'Em disputa'], fav: true, exact: false, kwEquipe: false }, store.get('pp-cfg', {}));
-const S = { view: 'painel', grp: (g => UFN[g] ? g : '')(store.get('pp-grp', '')), Q: { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: 'df' }, det: null, dirty: false };
+const S = { view: 'painel', grp: (g => UFN[g] ? g : '')(store.get('pp-grp', '')), Q: { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: 'df', de: '', ate: '' }, det: null, dirty: false,
+  P: { q: '', f: 'todos', k: null, lim: 60 }, pProg: '' };
 
 const key = r => r.ctl || r.n + '|' + r.org;
 const ed = r => Object.assign({ st: r.st || '', vn: r.vn || '', obs: r.obs || '' }, ED[key(r)] || {});
@@ -100,7 +103,17 @@ const kwKey = l => l.map(p => p.toLowerCase()).sort().join('|');
 /** Monta a lista exibida: sem palavras-chave, a captação inteira; com palavras-chave, os processos da
     captação que contêm alguma delas (ou todos, se "incluir a captação da equipe" estiver ligado)
     somados aos editais encontrados no PNCP para essas palavras. */
+/* período: datas no formato AAAA-MM-DD; vazio = sem limite */
+const naPer = (r, de, ate) => { const d = (r.df || '').slice(0, 10); return (!de || d >= de) && (!ate || d <= ate); };
+const perEmp = () => ({ de: (EMP && EMP.periodo_de) || '', ate: (EMP && EMP.periodo_ate) || '' });
+const fdc = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+const perTxt = (de, ate) => de && ate ? `${fdc(de)} a ${fdc(ate)}` : de ? `a partir de ${fdc(de)}` : ate ? `até ${fdc(ate)}` : '';
 function compor() {
+  compor0();
+  const { de, ate } = perEmp();
+  if (de || ate) D = D.filter(r => naPer(r, de, ate));
+}
+function compor0() {
   const kw = kwList();
   if (!kw.length) { D = BASE; return; }
   const nk = kw.map(k => norm(k.replace(/"/g, ''))), ks = new Set(kw.map(p => p.toLowerCase())), m = new Map();
@@ -201,7 +214,7 @@ function vPainel() {
 
 function filt() {
   const Q = S.Q, q = norm(Q.q);
-  const r = scope().filter(r => (Q.past || !past(r)) && (!Q.uf || r.uf === Q.uf) && (!Q.mod || r.mod === Q.mod) && (!Q.fav || isFav(r)) &&
+  const r = scope().filter(r => (Q.past || !past(r)) && naPer(r, Q.de, Q.ate) && (!Q.uf || r.uf === Q.uf) && (!Q.mod || r.mod === Q.mod) && (!Q.fav || isFav(r)) &&
     (!Q.st || (Q.st === '—' ? !ed(r).st : ed(r).st === Q.st)) &&
     (!q || norm(r.n + ' ' + r.org + ' ' + r.obj + ' ' + r.mu + ' ' + r.tm + ' ' + r.pa + ' ' + ed(r).obs).includes(q)));
   return Q.sort === 'val' ? r.sort((a, b) => b.val - a.val) : Q.sort === 'org' ? r.sort((a, b) => a.org.localeCompare(b.org)) : r.sort((a, b) => a.df.localeCompare(b.df));
@@ -219,8 +232,10 @@ function chipsHTML() {
   const ufs = [...new Set(a.map(r => r.uf))].sort().map(u => [u, u]), mods = [...new Set(a.map(r => r.mod))].sort().map(m => [m, m]);
   const sts = [['—', 'Sem situação'], ...STS.map(s => [s, s])];
   const sorts = [['df', 'Encerramento'], ['val', 'Maior valor'], ['org', 'Órgão A–Z']];
-  const any = Q.uf || Q.mod || Q.st || Q.fav || Q.past || Q.q;
+  const any = Q.uf || Q.mod || Q.st || Q.fav || Q.past || Q.q || Q.de || Q.ate;
+  const pt = Q.de || Q.ate ? (Q.de && Q.ate ? `${fdc(Q.de).slice(0, 5)} a ${fdc(Q.ate).slice(0, 5)}` : perTxt(Q.de, Q.ate)) : 'Período';
   return `<button class="chip${Q.fav ? ' on' : ''}" data-act="fav">★ Favoritos</button>
+   <button class="chip${Q.de || Q.ate ? ' on' : ''}" data-act="per" aria-label="Filtrar por período de encerramento">${SVG(IC.cal, 15)} ${esc(pt)} ▾</button>
    ${S.grp ? '' : sel('fuf', 'UF', ufs, Q.uf)}${sel('fmod', 'Modalidade', mods, Q.mod)}${sel('fst', 'Situação', sts, Q.st)}
    <label class="chip on">⇅ ${esc(sorts.find(s => s[0] === Q.sort)[1])}<select id="fsort" aria-label="Ordenar">${sorts.map(([v, t]) => `<option value="${v}"${v === Q.sort ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
    <button class="chip${Q.past ? ' on' : ''}" data-act="past">Encerrados</button>
@@ -235,7 +250,7 @@ function vProcessos() {
 function renderList() {
   const f = filt(), tot = scope().length, el = $('#plist');
   if (!el) return;
-  $('#cnt').textContent = `${f.length} de ${tot} processos${S.Q.past ? '' : ' em aberto'}`;
+  $('#cnt').textContent = `${f.length} de ${tot} processos${S.Q.past ? '' : ' em aberto'}${S.Q.de || S.Q.ate ? ' · encerramento ' + perTxt(S.Q.de, S.Q.ate) : ''}`;
   el.innerHTML = f.map(card).join('') || '<div class="empty">Nenhum processo com esses filtros.</div>';
   $('#chips').innerHTML = chipsHTML();
 }
@@ -300,6 +315,10 @@ function vEmpresa() {
    <div class="kwin"><input id="kwIn" type="text" autocomplete="off" enterkeyhint="done" placeholder="Ex.: reagente, kit elisa, lâmina"><button class="btn" data-act="kwadd" aria-label="Adicionar palavra-chave">Adicionar</button></div>
    <div class="kws">${kw.map((p, i) => { const n = cnt(p); return `<span class="kw">${esc(p)}${n != null ? `<i>${n}</i>` : ''}<button data-kwdel="${i}" aria-label="Remover ${esc(p)}">${SVG(IC.x, 14)}</button></span>`; }).join('') || '<p class="cnt" style="margin:4px 2px 0">Nenhuma palavra ainda. Use os termos que aparecem nos editais do seu ramo.</p>'}</div>
    <p class="cnt" style="margin:12px 2px 0">${kw.length ? `${kw.length} palavra${kw.length === 1 ? '' : 's'} · ` : ''}sem limite de palavras. Separe várias por vírgula; use aspas para a expressão exata, como "kit elisa".</p>
+   <div class="kwact"><button class="btn sm" data-act="kwimp">${SVG(IC.imp, 16)} Importar lista</button><button class="btn sm" data-act="kwexp"${kw.length ? '' : ' disabled'}>${SVG(IC.exp, 16)} Exportar lista</button>${kw.length > 1 ? '<button class="lnk" data-act="kwclr">Limpar todas</button>' : ''}</div>
+   <div class="perf"><span class="perl">${SVG(IC.cal, 16)} Período de encerramento</span>
+    <div class="per2"><label><small>De</small><input type="date" id="pDe" value="${esc(perEmp().de)}"></label><label><small>Até</small><input type="date" id="pAte" value="${esc(perEmp().ate)}"></label></div>
+    <p class="cnt" style="margin:6px 2px 0">${perEmp().de || perEmp().ate ? `Mostrando processos e oportunidades com encerramento ${esc(perTxt(perEmp().de, perEmp().ate))}. <button class="lnk" data-act="pclr">Limpar período</button>` : 'Opcional. Vale para a captação e para as oportunidades encontradas.'}</p></div>
    ${BASE.length ? `<label class="sw mt"><div><b>Incluir toda a captação da equipe</b><small>desligado: mostra só os processos que contêm suas palavras</small></div><input type="checkbox" class="tg" id="kwEq" ${CFG.kwEquipe ? 'checked' : ''}></label>` : ''}
    <button class="btn pri full mt" id="kwBusca" data-act="kwbusca"${S.opProg || !kw.length ? ' disabled' : ''}>Pesquisar oportunidades agora</button>
    <p class="msg" id="opProg" role="status">${esc(opProgTxt())}</p>
@@ -342,6 +361,177 @@ function kwAdicionar() {
   setTimeout(() => { const x = $('#kwIn'); if (x) x.focus(); }, 60);
 }
 
+/* ---------- Produtos × NOSSA PLANILHA ---------- */
+let PLc = { fontes: [], P: [] };
+const MC = new Map();                       // memo das correspondências por item
+const brl2 = v => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: v && v < 1 ? 4 : 2 });
+const nfmt = v => (v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const pct = v => (v > 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+const NV = { alta: 'Correspondência alta', media: 'Correspondência provável', manual: 'Escolhida por você' };
+function prodProcs() {
+  const Q = S.Q;
+  return scope().filter(r => !past(r) && naPer(r, Q.de, Q.ate) && PR.temCtl(r.ctl) && (!S.P.k || key(r) === S.P.k)).sort((a, b) => a.df.localeCompare(b.df));
+}
+function corr(r, it) { const k = r.ctl + '#' + it.n; if (!MC.has(k)) MC.set(k, PR.correspondencia(k, it.d)); return MC.get(k); }
+function prodLinhas(procs) {
+  const out = [];
+  procs.forEach(r => { const it = PR.itensCache(r.ctl); if (it) it.forEach(i => out.push({ r, i, m: corr(r, i) })); });
+  return out;
+}
+function vProdutos() {
+  const procs = prodProcs(), sem = procs.filter(r => !PR.itensCache(r.ctl)), L = prodLinhas(procs), temPl = PLc.P.length > 0;
+  const com = L.filter(x => x.m.p), q = norm(S.P.q);
+  let V2 = S.P.f === 'com' ? com : S.P.f === 'sem' ? L.filter(x => !x.m.p) : L;
+  if (q) V2 = V2.filter(x => norm(x.i.d + ' ' + x.r.org + ' ' + x.r.n + ' ' + (x.m.p ? x.m.p.c + ' ' + x.m.p.d : '')).includes(q));
+  const vis = V2.slice(0, S.P.lim), grupos = [];
+  vis.forEach(x => { const g = grupos[grupos.length - 1]; if (g && g.r === x.r) g.l.push(x); else grupos.push({ r: x.r, l: [x] }); });
+  const somaCom = com.reduce((a, x) => a + (x.i.t || x.i.v * x.i.q || 0), 0);
+  const pl = temPl ? `<div class="card plc"><div class="plh"><h2>NOSSA PLANILHA<small>${nfmt(PLc.P.length)} produto${PLc.P.length === 1 ? '' : 's'}</small></h2></div>
+    <ul class="plf">${PLc.fontes.map(f => `<li><span>${SVG(IC.exp, 16)}</span><div><b>${esc(f.nome)}</b><small>${nfmt(f.n)} produtos · importada em ${new Date(f.em).toLocaleDateString('pt-BR')}</small></div><button class="ib" data-act="plrm" data-id="${esc(f.id)}" aria-label="Remover ${esc(f.nome)}">${SVG(IC.x, 16)}</button></li>`).join('')}</ul>
+    <div class="plb"><button class="btn sm" data-act="plimp">${SVG(IC.imp, 16)} Adicionar arquivo</button><button class="btn sm" data-act="pexp"${L.length ? '' : ' disabled'}>${SVG(IC.exp, 16)} Exportar Excel</button></div></div>`
+    : `<div class="card plc vazio"><h2>NOSSA PLANILHA</h2><p>Importe a planilha com os seus produtos, com código, descrição e valor. O app encontra cada produto nos itens dos editais e mostra o seu código e o seu preço ao lado do valor estimado pelo órgão.</p><button class="btn pri full" data-act="plimp">${SVG(IC.imp, 18)} Importar NOSSA PLANILHA</button><p class="cnt" style="margin:10px 2px 0">Excel (.xlsx, .xls) ou CSV. As colunas são reconhecidas pelo cabeçalho e você confere antes de importar.</p></div>`;
+  const kp = `<div class="kp kpp"><div><small>Itens nos editais</small><b>${nfmt(L.length)}</b><em>${nfmt(procs.length - sem.length)} de ${nfmt(procs.length)} processos</em></div><div class="${temPl ? 'okk' : ''}"><small>Com correspondência</small><b>${temPl ? nfmt(com.length) : '—'}</b><em>${temPl && L.length ? `${Math.round(com.length / L.length * 100)}% · ${cmp(somaCom)}` : 'importe a NOSSA PLANILHA'}</em></div></div>`;
+  const prog = S.pProg ? `<p class="msg" id="pProg">Carregando itens do PNCP… ${esc(S.pProg)}</p>` : sem.length ? `<button class="btn full" data-act="pload" style="margin-bottom:12px">${SVG(IC.imp, 16)} Carregar itens de ${nfmt(sem.length)} processo${sem.length === 1 ? '' : 's'}</button>` : '';
+  const kf = S.P.k ? D.find(r => key(r) === S.P.k) : null;
+  const ch = `<div class="chips">${kf ? `<button class="chip on" data-act="pk">${esc(kf.n)} · ${esc(kf.org.slice(0, 22))} ×</button>` : ''}
+    ${[['todos', 'Todos', L.length], ['com', 'Com correspondência', com.length], ['sem', 'Sem correspondência', L.length - com.length]].map(([v, t, n]) => `<button class="chip${S.P.f === v ? ' on' : ''}" data-act="pf" data-v="${v}">${t}<i class="ci">${nfmt(n)}</i></button>`).join('')}
+    <button class="chip${S.Q.de || S.Q.ate ? ' on' : ''}" data-act="per">${SVG(IC.cal, 15)} ${esc(S.Q.de || S.Q.ate ? perTxt(S.Q.de, S.Q.ate) : 'Período')} ▾</button></div>`;
+  const item = x => {
+    const { i, m } = x, est = i.sig ? 'sigiloso' : i.v ? brl2(i.v) + ' un.' : '—';
+    let mm = '';
+    if (m.p) {
+      const df = i.v && m.p.v ? (m.p.v - i.v) / i.v * 100 : null;
+      mm = `<div class="im ${m.nv}"><div class="imt"><b>${esc(m.p.c || 's/ código')}</b><span>${esc(NV[m.nv])}</span></div><p>${esc(m.p.d)}</p><div class="imv"><span>Nosso valor <b>${m.p.v ? brl2(m.p.v) : '—'}</b></span>${df != null ? `<em class="${df <= 0 ? 'ok' : 'wr'}">${pct(df)} vs. estimado</em>` : ''}</div></div>`;
+    } else if (temPl) mm = `<div class="im z">${m.nenhum ? 'Marcado como sem correspondência' : 'Sem correspondência na NOSSA PLANILHA'}</div>`;
+    return `<button class="it" data-item="${esc(x.r.ctl + '#' + i.n)}"><div class="ih"><span class="inr">Item ${i.n}</span><span>${nfmt(i.q)} ${esc(i.u)}</span><span class="iv">${est}</span></div><p class="idd">${esc(i.d)}</p>${mm}</button>`;
+  };
+  const lista = grupos.map(g => { const d = dd(g.r.df), n = (PR.itensCache(g.r.ctl) || []).length; return `<section class="pg"><button class="ph" data-k="${esc(key(g.r))}"><div class="dtb sm"><b>${String(d.getDate()).padStart(2, '0')}</b><small>${MES[d.getMonth()]}</small></div><div><b>${esc(g.r.org)}</b><small>${esc(g.r.n)} · ${esc(g.r.uf)} · ${fd(g.r.df)} às ${ft(g.r.df)} · ${n} ite${n === 1 ? 'm' : 'ns'}</small></div></button>${g.l.map(item).join('')}</section>`; }).join('');
+  const vazio = !procs.length ? 'Nenhum processo em aberto com nº de controle do PNCP neste filtro.' : !L.length && !S.pProg ? (sem.length ? 'Toque em “Carregar itens” para buscar os itens dos editais no PNCP.' : 'Os editais deste filtro não têm itens publicados no PNCP.') : !V2.length ? 'Nenhum item com esses filtros.' : '';
+  return `${top('Produtos', 'itens dos editais cruzados com a NOSSA PLANILHA')}${seg()}${pl}${kp}${prog}
+  <div class="srch">${SVG(IC.search, 18)}<input id="pq" type="search" placeholder="Item, código, órgão…" value="${esc(S.P.q)}" autocomplete="off" enterkeyhint="search">${S.P.q ? `<button data-act="pqx" aria-label="Limpar busca">${SVG(IC.x, 18)}</button>` : ''}</div>${ch}
+  <div class="plist">${lista || (vazio ? `<div class="empty">${vazio}</div>` : '')}</div>
+  ${V2.length > vis.length ? `<button class="btn full" data-act="pmais" style="margin-top:12px">Mostrar mais ${nfmt(Math.min(60, V2.length - vis.length))} de ${nfmt(V2.length - vis.length)} itens</button>` : ''}
+  <p class="cnt" style="margin-top:14px">Itens publicados pelos órgãos no PNCP. O cruzamento compara as descrições e as medidas (ml, mm, testes…). Toque num item para conferir ou escolher outro produto. A NOSSA PLANILHA fica guardada neste aparelho.</p>${sig()}`;
+}
+let pRun = null;
+async function carregarItens(silencioso) {
+  if (pRun) return pRun;
+  const ctls = prodProcs().filter(r => !PR.itensCache(r.ctl)).map(r => r.ctl);
+  if (!ctls.length) return;
+  if (navigator.onLine === false) { if (!silencioso) toast('Sem conexão com a internet'); return; }
+  pRun = (async () => {
+    S.pProg = `0/${ctls.length}`; if (S.view === 'produtos') render(true);
+    let ultimo = 0;
+    try {
+      const r = await PR.carregarVarios(ctls, (a, b) => { S.pProg = `${a}/${b}`; const e = $('#pProg'); if (e) e.textContent = `Carregando itens do PNCP… ${S.pProg}`; if (Date.now() - ultimo > 2500 && S.view === 'produtos') { ultimo = Date.now(); const y = window.scrollY; S.pProg = `${a}/${b}`; render(true); window.scrollTo(0, y); } });
+      if (r.erros && !silencioso) toast(`${r.erros} processo${r.erros === 1 ? '' : 's'} sem resposta do PNCP; tente de novo depois`);
+    } finally { S.pProg = ''; pRun = null; if (S.view === 'produtos') render(true); }
+  })();
+  return pRun;
+}
+function achaItem(k) { const [ctl, n] = [k.slice(0, k.lastIndexOf('#')), +k.slice(k.lastIndexOf('#') + 1)]; const r = D.find(x => x.ctl === ctl); const it = (PR.itensCache(ctl) || []).find(x => x.n === n); return { r, it, k }; }
+function openItem(k, q) {
+  const { r, it } = achaItem(k); if (!r || !it) return;
+  const m = corr(r, it), cands = PLc.P.length ? PR.candidatos(q || it.d, q ? 8 : 5) : [];
+  const row = (a, b) => b ? `<dt>${a}</dt><dd>${esc(b)}</dd>` : '';
+  const opt = c => { const p = PLc.P[c.i], on = m.p && m.i === c.i, df = it.v && p.v ? (p.v - it.v) / it.v * 100 : null; return `<button class="cand${on ? ' on' : ''}" data-pick="${c.i}"><div class="imt"><b>${esc(p.c || 's/ código')}</b><span>${Math.round(c.s * 100)}%</span></div><p>${esc(p.d)}</p><div class="imv"><span>${p.v ? brl2(p.v) : '—'}${p.u ? ' · ' + esc(p.u) : ''}${p.m ? ' · ' + esc(p.m) : ''}</span>${df != null ? `<em class="${df <= 0 ? 'ok' : 'wr'}">${pct(df)}</em>` : ''}</div></button>`; };
+  $('#itPn').innerHTML = `<div class="grab"><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button><span class="sp"></span><button class="ib" data-k="${esc(key(r))}" aria-label="Abrir o processo">${SVG(IC.link)}</button></div>
+  <span class="pill">Item ${it.n} · ${esc(r.n)} · ${esc(r.uf)}</span><h2 style="font-size:18px;margin-top:10px">${esc(it.d)}</h2><div class="og">${esc(r.org)}</div>
+  ${it.info ? `<p class="obj" style="font-size:13.5px">${esc(it.info)}</p>` : ''}
+  <div class="sect"><dl class="kv">${row('Quantidade', nfmt(it.q) + ' ' + it.u)}${row('Valor unitário estimado', it.sig ? 'sigiloso' : it.v ? brl2(it.v) : '')}${row('Valor total estimado', it.sig ? '' : it.t ? brl2(it.t) : '')}${row('Benefício ME/EPP', it.me)}${row('Situação do item', it.st)}</dl></div>
+  <div class="sect"><h3>Correspondência na NOSSA PLANILHA${m.manual ? ' <span class="saved on">sua escolha</span>' : ''}</h3>
+  ${PLc.P.length ? `<div class="srch" style="margin:4px 0 10px">${SVG(IC.search, 18)}<input id="itQ" type="search" placeholder="Procurar outro produto da planilha" value="${esc(q || '')}" autocomplete="off" enterkeyhint="search"></div>
+  <div class="cands">${cands.map(opt).join('') || '<p class="cnt">Nenhum produto parecido na planilha.</p>'}</div>
+  <div class="kwact" style="margin-top:10px"><button class="btn sm${m.nenhum ? ' on' : ''}" data-pick="-1">Nenhum destes</button>${m.manual ? '<button class="lnk" data-pick="">Voltar ao automático</button>' : ''}</div>` : `<p class="cnt">Importe a NOSSA PLANILHA na aba Produtos para ver os seus produtos aqui.</p>`}</div>`;
+  S.itK = k; if (!$('#its').classList.contains('op')) { $('#its').classList.add('op'); $('#itPn').scrollTop = 0; history.pushState({ v: S.view, sheet: 'its' }, '', location.hash); }
+}
+async function exportarCruzamento() {
+  const L = prodLinhas(prodProcs()); if (!L.length) { toast('Carregue os itens antes de exportar'); return; }
+  const cols = ['Encerramento', 'Processo', 'Órgão', 'UF', 'Município', 'Item', 'Descrição do item', 'Quantidade', 'Unidade', 'Valor unit. estimado (R$)', 'Valor total estimado (R$)', 'Nosso código', 'Nosso produto', 'Nosso valor (R$)', 'Diferença vs. estimado (%)', 'Correspondência', 'Arquivo da planilha', 'Link PNCP'];
+  const fonte = id => (PLc.fontes.find(f => f.id === id) || {}).nome || '';
+  const rows = L.map(({ r, i, m }) => { const df = m.p && i.v && m.p.v ? +(((m.p.v - i.v) / i.v) * 100).toFixed(1) : ''; return [fdt(r.df), r.n, r.org, r.uf, r.mu, i.n, i.d, i.q, i.u, i.sig ? 'sigiloso' : +(+i.v).toFixed(4), i.sig ? '' : +(+i.t).toFixed(2), m.p ? m.p.c : '', m.p ? m.p.d : '', m.p ? m.p.v : '', df, m.p ? NV[m.nv] : m.nenhum ? 'Marcado como sem correspondência' : '—', m.p ? fonte(m.p.f) : '', r.lp]; });
+  try {
+    const info = `${L.length} itens de ${new Set(L.map(x => x.r.ctl)).size} processos · ${L.filter(x => x.m.p).length} com correspondência · emitido em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}${S.Q.de || S.Q.ate ? ' · encerramento ' + perTxt(S.Q.de, S.Q.ate) : ''}`;
+    const blob = await X.tabela('Cruzamento — itens dos editais × NOSSA PLANILHA', info, cols, rows, [16, 16, 34, 5, 18, 6, 60, 10, 10, 14, 14, 14, 50, 13, 12, 24, 22, 40], 'Cruzamento');
+    const r = await N.saveShare(`Cruzamento_Itens_NOSSA_PLANILHA_${stamp()}.xlsx`, blob, 'Cruzamento com a NOSSA PLANILHA');
+    toast(r === 'cancelled' ? 'Envio cancelado. O arquivo foi gerado.' : r === 'shared' ? 'Planilha do cruzamento gerada' : 'Planilha salva em Downloads');
+  } catch (e) { toast('Não foi possível gerar a planilha: ' + (e.message || e)); }
+}
+/* conferência das colunas antes de importar a NOSSA PLANILHA */
+let PLimp = null;
+function openPlMap() {
+  const A = PLimp.abas[PLimp.a], mp = PLimp.map, lin = PR.linhasDe(A, mp);
+  const sel = (k, t, obg) => `<label class="plsel"><span>${t}${obg ? ' *' : ''}</span><select data-plk="${k}"><option value="">${obg ? 'escolha a coluna' : '— não usar —'}</option>${A.cols.map((c, j) => `<option value="${j}"${mp[k] === j ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+  $('#plPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Conferir NOSSA PLANILHA</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 12px">${esc(PLimp.nome)}${PLimp.abas.length > 1 ? '' : ' · aba ' + esc(A.nome)}</p>
+  ${PLimp.abas.length > 1 ? `<label class="plsel"><span>Aba</span><select id="plAba">${PLimp.abas.map((x, j) => `<option value="${j}"${j === PLimp.a ? ' selected' : ''}>${esc(x.nome)} (${x.rows.length - x.hi - 1} linhas)</option>`).join('')}</select></label>` : ''}
+  <div class="plg">${sel('d', 'Descrição do produto', 1)}${sel('c', 'Código')}${sel('v', 'Valor unitário')}${sel('u', 'Unidade')}${sel('m', 'Marca')}</div>
+  <div class="plpre">${lin.slice(0, 3).map(l => `<div><b>${esc(l.c || '—')}</b><span>${esc(l.d)}</span><em>${l.v ? brl2(l.v) : '—'}</em></div>`).join('') || '<p class="cnt">Escolha a coluna da descrição para ver os produtos.</p>'}</div>
+  <button class="btn pri full" data-act="plok"${lin.length ? '' : ' disabled'} style="margin-top:14px">Importar ${nfmt(lin.length)} produto${lin.length === 1 ? '' : 's'}</button>
+  <p class="cnt" style="margin-top:10px">${PLc.fontes.some(f => f.nome === PLimp.nome) ? 'Já existe um arquivo com esse nome: ele será substituído.' : 'O arquivo é somado aos que já estão na NOSSA PLANILHA.'}</p>`;
+  if (!$('#plS').classList.contains('op')) { $('#plS').classList.add('op'); history.pushState({ v: S.view, sheet: 'plS' }, '', location.hash); }
+}
+async function plArquivo(f) {
+  try { toast('Lendo a planilha…'); PLimp = await PR.lerArquivo(f); }
+  catch (e) { toast('Não foi possível ler o arquivo: ' + (e.message || e)); return; }
+  if (!PLimp.abas.length) { toast('A planilha está vazia'); return; }
+  PLimp.a = 0; PLimp.map = { ...PLimp.abas[0].map }; openPlMap();
+}
+/* período (folha) para Processos e Produtos */
+function openPer() {
+  const Q = S.Q, t0 = startToday(), dt = o => { const d = new Date(t0); d.setDate(d.getDate() + o); return ymd(d); };
+  const mes = (o) => { const a = new Date(t0.getFullYear(), t0.getMonth() + o, 1), b = new Date(t0.getFullYear(), t0.getMonth() + o + 1, 0); return [ymd(a), ymd(b)]; };
+  const pre = [['Hoje', dt(0), dt(0)], ['Próximos 7 dias', dt(0), dt(7)], ['Próximos 30 dias', dt(0), dt(30)], ['Este mês', ...mes(0)], ['Mês que vem', ...mes(1)]];
+  $('#perPn').innerHTML = `<div class="grab"><h2 style="font-size:20px;margin-top:10px">Período de encerramento</h2><span class="sp"></span><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button></div>
+  <p class="og" style="margin:0 0 14px">Data final para envio da proposta. Vale para Processos e Produtos.</p>
+  <div class="chips wrap">${pre.map(([t, a, b]) => `<button class="chip${Q.de === a && Q.ate === b ? ' on' : ''}" data-pre="${a}|${b}">${t}</button>`).join('')}</div>
+  <div class="per2"><label><small>De</small><input type="date" id="qDe" value="${esc(Q.de)}"></label><label><small>Até</small><input type="date" id="qAte" value="${esc(Q.ate)}"></label></div>
+  <p class="msg" id="perMsg" role="status"></p>
+  <div class="lk" style="margin-top:6px"><button class="btn pri" data-act="perok">Aplicar período</button><button class="btn" data-act="perclr">Limpar</button></div>`;
+  $('#perS').classList.add('op'); history.pushState({ v: S.view, sheet: 'perS' }, '', location.hash);
+}
+function aplicaPer(de, ate) {
+  if (de && ate && de > ate) { const m = $('#perMsg'); if (m) m.textContent = 'A data inicial precisa ser anterior à final.'; return false; }
+  S.Q.de = de || ''; S.Q.ate = ate || ''; S.P.lim = 60; closeSheets();
+  if (S.view === 'processos') renderList(); else render(true);
+  if (S.view === 'produtos') carregarItens(true);
+  return true;
+}
+/* importação/exportação da lista de palavras-chave */
+async function kwImportar(f) {
+  let lista = [];
+  try {
+    if (/\.(xlsx|xls|ods)$/i.test(f.name)) {
+      const wb = await X.readXlsx(f), XL = window.XLSX;
+      wb.SheetNames.forEach(n => {
+        const rows = XL.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' });
+        let col = 0, ini = 0; const h = rows[0] || [], hj = h.findIndex(c => /palavra|termo|filtro|chave|keyword/i.test(String(c)));
+        if (hj >= 0) { col = hj; ini = 1; }
+        rows.slice(ini).forEach(r => { const v = String(r[col] ?? '').trim(); if (v) lista.push(v); });
+      });
+    } else {
+      const t = (await f.text()).replace(/^﻿/, '');
+      lista = (t.match(/"[^"\r\n]+"|[^,;\t\r\n]+/g) || []).map(x => x.trim()).filter(x => x && !/^(palavras?(-| )chaves?|termos?|filtros?)$/i.test(x));
+    }
+  } catch (e) { toast('Não foi possível ler o arquivo: ' + (e.message || e)); return; }
+  if (!lista.length) { toast('Nenhuma palavra encontrada no arquivo'); return; }
+  const antes = kwList().length; kwDefinir([...kwList(), ...lista]); const n = kwList().length - antes;
+  toast(n ? `${n} palavra${n === 1 ? '' : 's'}-chave importada${n === 1 ? '' : 's'}${lista.length > n ? ` · ${lista.length - n} repetida${lista.length - n === 1 ? '' : 's'}` : ''}` : 'Todas as palavras do arquivo já estavam na lista');
+}
+async function kwExportar() {
+  const kw = kwList(); if (!kw.length) return;
+  const blob = new Blob(['﻿' + kw.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+  try { const r = await N.saveShare(`Palavras-chave_Painel_de_Pregoes_${stamp()}.txt`, blob, 'Palavras-chave para pesquisa de oportunidades'); if (r !== 'cancelled') toast(`${kw.length} palavras exportadas`); }
+  catch (e) { toast('Não foi possível exportar: ' + (e.message || e)); }
+}
+let perT = null;
+function perEmpDefinir(de, ate) {
+  if (de && ate && de > ate) { toast('A data inicial precisa ser anterior à final'); render(true); return; }
+  EMP = { ...(EMP || {}), periodo_de: de || null, periodo_ate: ate || null }; store.set('pp-emp', EMP);
+  compor(); render(true);
+  clearTimeout(perT); perT = setTimeout(async () => { try { if (NUVEM && C.user) await C.empresa.salvar({ periodo_de: de || null, periodo_ate: ate || null }); } catch (e) { toast('Período guardado neste aparelho; não foi possível enviar à nuvem'); } }, 800);
+}
+
 function vOrgaos() {
   const m = new Map; scope().forEach(r => { const o = m.get(r.org) || { n: 0, v: 0, uf: r.uf, mu: r.mu }; o.n++; o.v += r.val || 0; m.set(r.org, o); });
   const l = [...m].sort((a, b) => b[1].n - a[1].n || b[1].v - a[1].v);
@@ -356,6 +546,7 @@ function vParametros() {
     ? [['Origem', 'Planilha importada neste aparelho'], ['Arquivos', meta.arquivos || '—'], ['Janela de encerramento', meta.periodo], ['Importado em', meta.gerado], ['Registros', `${D.length} processos (SP ${D.filter(r => r.g === 'SP').length} · MG/GO/PR/SC/MS ${D.filter(r => r.g !== 'SP').length})`]]
     : [['Janela de encerramento', meta.periodo], ['Gerado em', meta.gerado], ['Regra da janela', 'Início = data de execução + 3 dias; período fixo (janelaFixa) nesta rodada.'], ['Fonte', 'API de Consulta do PNCP — /v1/contratacoes/proposta (todas as modalidades com recebimento de propostas aberto).'], ['Portais cobertos', 'Todos que publicam no PNCP (Lei 14.133/2021, arts. 54 e 174): Compras.gov.br, BLL, BNC, Portal de Compras Públicas, BBMNET etc.'], ['Registros lidos', '13.602 no PNCP; 11.662 dentro da janela'], ['Selecionados', '274 pelos filtros Effecti (SP 114 · MG/GO/PR/SC/MS 160)'], ['Aviso', 'Triagem por IA incompleta: os 10 lotes falharam por limite de uso. Todos os processos estão como NAO_AVALIADO.']];
   if (meta.origem === 'nuvem') p.splice(0, p.length, ['Origem', 'Nuvem da equipe (Supabase), atualizada em tempo real'], ['Captação', meta.fonte || '—'], ['Janela de encerramento', meta.periodo || '—'], ['Gerado em', meta.gerado || '—'], ['Arquivos', meta.arquivos || '—'], ['Registros', `${D.length} processos (SP ${D.filter(r => r.g === 'SP').length} · MG/GO/PR/SC/MS ${D.filter(r => r.g !== 'SP').length})`]);
+  if (perEmp().de || perEmp().ate) p.push(['Período de encerramento', `${perTxt(perEmp().de, perEmp().ate)} (Mais › Empresa e palavras-chave)`]);
   if (kwList().length) p.push(['Palavras-chave', kwList().join(' · ')], ['Pesquisa por palavras-chave', `${opProgTxt()}. Busca oficial do PNCP, editais com recebimento de propostas aberto. ${CFG.kwEquipe ? 'A captação da equipe aparece inteira.' : 'Da captação da equipe, aparecem só os processos com alguma das palavras.'}`]);
   p.push(['Marcações', NUVEM && C.user ? 'Situação, resultado e observações são da equipe e sincronizam em tempo real entre todos os aparelhos. Favoritos ★ são de cada usuário. Sem internet, as alterações ficam guardadas e são enviadas quando a conexão voltar.' : 'Situações, resultados, observações e favoritos ficam salvos neste aparelho. Use “Backup das marcações” para guardar ou levar a outro aparelho.']);
   return `${top('Parâmetros', 'rastreabilidade da captação', 'mais')}<div class="card"><dl class="par">${p.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div>${sig()}`;
@@ -412,7 +603,7 @@ function vSobre() {
   <div class="card"><h2>Avisos de terceiros</h2><dl class="par">${TERC.map(r => `<dt>${esc(r[0])} ${esc(r[1])} · ${esc(r[2])}</dt><dd>${esc(r[4])} — ${esc(r[3])}</dd>`).join('')}</dl></div>${sig()}`;
 }
 
-const V = { painel: vPainel, processos: vProcessos, agenda: vAgenda, mais: vMais, empresa: vEmpresa, orgaos: vOrgaos, portais: vPortais, parametros: vParametros, lembretes: vLembretes, sobre: vSobre, admin: vAdmin };
+const V = { painel: vPainel, processos: vProcessos, agenda: vAgenda, produtos: vProdutos, mais: vMais, empresa: vEmpresa, orgaos: vOrgaos, portais: vPortais, parametros: vParametros, lembretes: vLembretes, sobre: vSobre, admin: vAdmin };
 const SUB = ['empresa', 'orgaos', 'portais', 'parametros', 'lembretes', 'sobre', 'admin'];
 const TAB = v => SUB.includes(v) ? 'mais' : v;
 
@@ -433,6 +624,7 @@ function go(v, opt = {}) {
   S.view = v;
   if (!opt.noHist && !same) history.pushState({ v }, '', '#' + v);
   render();
+  if (v === 'produtos' && !same) carregarItens(true);
   if (!opt.keep) window.scrollTo(0, 0);
 }
 function dot() {
@@ -455,6 +647,7 @@ function openDet(k) {
   <div class="sect"><h3>Resultado</h3><div class="stg" id="dvn">${['Vencido', 'Não Vencido'].map(s => `<button data-vn="${s}" class="${s === 'Vencido' ? 's2' : 's3'}${s === e.vn ? ' on' : ''}">${s}</button>`).join('')}</div></div>
   <div class="sect"><h3>Observações</h3><textarea id="dob" rows="4" placeholder="Marca/modelo ofertado, preço, pendências de habilitação…">${esc(e.obs)}</textarea></div>
   <div class="sect"><dl class="kv">${row('Encerramento', dt(r.df))}${row('Abertura', dt(r.ab))}${row('Processo', r.n)}${row('Proc. administrativo', r.pa)}${row('Valor estimado', r.val ? brl(r.val) : '')}${row('Modo de disputa', r.md)}${row('SRP', r.srp)}${row('Portal', r.pt)}${r.fonte === 'palavras-chave' ? row('Palavras-chave', r.tm) : PLAYC ? '' : row('Termos Effecti', r.tm)}${row('Relevância (IA)', r.rel)}${row('Exclusividade ME/EPP', r.me)}${row('Situação no PNCP', r.sit)}${PLAYC ? '' : row('Pasta local', r.dir)}${row('Nº controle PNCP', r.ctl)}</dl></div>
+  ${PR.temCtl(r.ctl) ? `<button class="btn full" data-act="ditens" style="margin-top:16px">${SVG(IC.box, 18)} Itens do edital e NOSSA PLANILHA</button>` : ''}
   <div class="lk">${r.lp ? `<button class="btn pri" data-url="${esc(r.lp)}">${SVG(IC.link, 18)} Abrir no PNCP</button>` : ''}${r.ld && r.ld !== '—' ? `<button class="btn" data-url="${esc(r.ld)}">${SVG(IC.link, 18)} Portal de disputa</button>` : ''}</div>
   <p class="cnt" style="margin-top:16px;text-align:center">Confira datas e condições no portal oficial antes de agir.</p>`;
   $('#det').classList.add('op'); $('#detPn').scrollTop = 0;
@@ -474,6 +667,7 @@ function closeSheets(fromPop) {
   if (!open.length) return false;
   open.forEach(s => s.classList.remove('op'));
   if (open.some(s => s.id === 'det')) { S.det = null; if (S.dirty) render(true); }
+  if (open.some(s => s.id === 'its')) { S.itK = null; if (S.dirty) render(true); }
   if (!fromPop && history.state && history.state.sheet) history.back();
   return true;
 }
@@ -888,7 +1082,7 @@ async function savePassAdm() {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-tab],[data-go],[data-k],[data-act],[data-grp],[data-day],[data-jump],[data-org],[data-url],[data-st],[data-vn],[data-f],[data-h],[data-s],[data-close],[data-adias],[data-kwdel]');
+  const t = ev.target.closest('[data-tab],[data-go],[data-k],[data-act],[data-grp],[data-day],[data-jump],[data-org],[data-url],[data-st],[data-vn],[data-f],[data-h],[data-s],[data-close],[data-adias],[data-kwdel],[data-item],[data-pick],[data-pre]');
   if (!t) return;
   const d = t.dataset;
   if (d.close !== undefined) { closeSheets(); return; }
@@ -907,7 +1101,10 @@ document.addEventListener('click', async ev => {
   if (d.f) { doExport(d.f); return; }
   if (d.h) { const h = +d.h; CFG.hrs = CFG.hrs.includes(h) ? CFG.hrs.filter(x => x !== h) : [...CFG.hrs, h].sort((a, b) => b - a); t.classList.toggle('on'); saveCfg(); return; }
   if (d.s) { const s = d.s; CFG.sts = CFG.sts.includes(s) ? CFG.sts.filter(x => x !== s) : [...CFG.sts, s]; t.classList.toggle('on'); saveCfg(); return; }
-  if (d.k) { openDet(d.k); return; }
+  if (d.item) { openItem(d.item); return; }
+  if (d.pick !== undefined) { const i = d.pick === '' ? null : +d.pick; await PR.escolher(S.itK, i); MC.delete(S.itK); openItem(S.itK, ($('#itQ') || {}).value || ''); S.dirty = true; return; }
+  if (d.pre) { const [a, b] = d.pre.split('|'); aplicaPer(a, b); return; }
+  if (d.k) { closeSheets(true); openDet(d.k); return; }
   if (d.kwdel !== undefined) { const l = [...kwList()], [x] = l.splice(+d.kwdel, 1); kwDefinir(l); if (x) toast(`“${x}” removida`); return; }
   if (d.adias) { document.querySelectorAll('#admDias button').forEach(x => x.classList.toggle('on', x === t)); return; }
   const a = d.act;
@@ -915,7 +1112,24 @@ document.addEventListener('click', async ev => {
   switch (a) {
     case 'fav': S.Q.fav = !S.Q.fav; renderList(); break;
     case 'past': S.Q.past = !S.Q.past; renderList(); break;
-    case 'clear': S.Q = { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: S.Q.sort }; render(); break;
+    case 'clear': S.Q = { q: '', uf: '', mod: '', st: '', fav: false, past: false, sort: S.Q.sort, de: '', ate: '' }; render(); break;
+    case 'per': openPer(); break;
+    case 'perok': aplicaPer($('#qDe').value, $('#qAte').value); break;
+    case 'perclr': aplicaPer('', ''); break;
+    case 'pclr': perEmpDefinir('', ''); break;
+    case 'kwimp': $('#fKw').click(); break;
+    case 'kwexp': kwExportar(); break;
+    case 'kwclr': if (confirm(`Remover as ${kwList().length} palavras-chave?`)) { kwDefinir([]); toast('Palavras-chave removidas'); } break;
+    case 'plimp': $('#fPl').click(); break;
+    case 'plok': { const lin = PR.linhasDe(PLimp.abas[PLimp.a], PLimp.map); const r = await PR.importar(PLimp.nome, lin); PLc = await PR.planilha(); MC.clear(); closeSheets(); render(true); toast(`${nfmt(r.n)} produtos ${r.substituiu ? 'atualizados' : 'importados'} na NOSSA PLANILHA`); carregarItens(true); break; }
+    case 'plrm': { const f = PLc.fontes.find(x => x.id === d.id); if (f && confirm(`Remover “${f.nome}” da NOSSA PLANILHA?`)) { await PR.removerFonte(d.id); PLc = await PR.planilha(); MC.clear(); render(true); toast('Arquivo removido'); } break; }
+    case 'pexp': exportarCruzamento(); break;
+    case 'pload': carregarItens(); break;
+    case 'pf': S.P.f = d.v; S.P.lim = 60; render(true); break;
+    case 'pk': S.P.k = null; render(true); break;
+    case 'pqx': S.P.q = ''; render(true); break;
+    case 'pmais': S.P.lim += 60; render(true); break;
+    case 'ditens': { const k = S.det; closeSheets(true); S.P = { ...S.P, k, f: 'todos', q: '', lim: 400 }; go('produtos'); carregarItens(); break; }
     case 'qx': S.Q.q = ''; render(); break;
     case 'dclose': closeSheets(); break;
     case 'dfav': { const k = S.det; if (FAV[k]) delete FAV[k]; else FAV[k] = 1; store.set('pp-fav', FAV); if (NUVEM) C.pushFav(k, !!FAV[k]); t.classList.toggle('on'); S.dirty = true; scheduleSoon(); toast(FAV[k] ? 'Adicionado aos favoritos' : 'Removido dos favoritos'); break; }
@@ -976,6 +1190,8 @@ document.addEventListener('click', async ev => {
 document.addEventListener('input', ev => {
   const id = ev.target.id;
   if (id === 'q') { S.Q.q = ev.target.value; clearTimeout(S._qt); S._qt = setTimeout(renderList, 120); return; }
+  if (id === 'pq') { S.P.q = ev.target.value; clearTimeout(S._pt); S._pt = setTimeout(() => { S.P.lim = 60; render(true); const e = $('#pq'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 250); return; }
+  if (id === 'itQ') { const v = ev.target.value; clearTimeout(S._iq); S._iq = setTimeout(() => { openItem(S.itK, v); const e = $('#itQ'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 250); return; }
   if (id === 'eCnpj') { const v = fmtCnpj(ev.target.value); if (v !== ev.target.value) ev.target.value = v; return; }
   if (id === 'dob') { const v = ev.target.value; clearTimeout(S._ot); S._ot = setTimeout(() => setEd({ obs: v }), 400); }
 });
@@ -985,12 +1201,17 @@ document.addEventListener('change', async ev => {
   if (map[id]) { S.Q[map[id]] = v || (id === 'fsort' ? 'df' : ''); renderList(); return; }
   if (id === 'cOn') { CFG.on = ev.target.checked; saveCfg(); if (CFG.on && N.notif.available) { const ok = await N.notif.ensurePermission(); if (!ok) { CFG.on = false; ev.target.checked = false; store.set('pp-cfg', CFG); toast('Permita as notificações nas configurações do Android'); } } setTimeout(() => render(true), 900); return; }
   if (id === 'cFav') { CFG.fav = ev.target.checked; saveCfg(); return; }
+  if (id === 'pDe' || id === 'pAte') { perEmpDefinir($('#pDe').value, $('#pAte').value); return; }
+  if (id === 'fKw' && ev.target.files.length) { await kwImportar(ev.target.files[0]); ev.target.value = ''; return; }
+  if (id === 'fPl' && ev.target.files.length) { await plArquivo(ev.target.files[0]); ev.target.value = ''; return; }
+  if (id === 'plAba') { PLimp.a = +v; PLimp.map = { ...PLimp.abas[PLimp.a].map }; openPlMap(); return; }
+  if (ev.target.dataset && ev.target.dataset.plk) { const k = ev.target.dataset.plk; if (v === '') delete PLimp.map[k]; else PLimp.map[k] = +v; openPlMap(); return; }
   if (id === 'kwEq') { CFG.kwEquipe = ev.target.checked; saveCfg(); compor(); render(true); return; }
   if (id === 'cEx') { CFG.exact = ev.target.checked; saveCfg(); if (CFG.exact && N.notif.available && !(await N.notif.exactGranted())) { toast('Ative “Alarmes e lembretes” para o app'); N.notif.openExactSettings(); } return; }
   if (id === 'fXlsx' && ev.target.files.length) { await importFiles([...ev.target.files]); ev.target.value = ''; return; }
   if (id === 'fJson' && ev.target.files.length) { await restore(ev.target.files[0]); ev.target.value = ''; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); if (e.key === 'Enter' && e.target.id === 'q') e.target.blur(); if (e.key === 'Enter' && e.target.id === 'kwIn') { e.preventDefault(); kwAdicionar(); } if (e.key === 'Enter' && e.target.id === 'eCnpj') { e.preventDefault(); consultarCnpj(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); if (e.key === 'Enter' && ['q', 'pq', 'itQ'].includes(e.target.id)) e.target.blur(); if (e.key === 'Enter' && e.target.id === 'kwIn') { e.preventDefault(); kwAdicionar(); } if (e.key === 'Enter' && e.target.id === 'eCnpj') { e.preventDefault(); consultarCnpj(); } });
 
 function back() {
   if (closeSheets()) return true;
@@ -1018,11 +1239,12 @@ setInterval(tick, 30000);
 N.onResume(() => { if (!document.querySelector('.sheet.op')) render(true); else tick(); if (NUVEM) C.resume(); if (NUVEM && C.user && opVelho()) pesquisarOport(true); });
 
 /* início */
+Promise.all([PR.planilha(), PR.escolhas(), PR.cacheItens()]).then(([p]) => { PLc = p; MC.clear(); if (S.view === 'produtos') { render(true); carregarItens(true); } });
 const h0 = location.hash.slice(1); if (V[h0]) S.view = h0;
 history.replaceState({ v: S.view }, '', '#' + S.view);
 render();
 setTimeout(tosShow, 350);
 scheduleSoon();
 if (NUVEM) C.init(cloudHooks).then(u => { if (u) entrouNaNuvem(); else C.showLogin(entrouNaNuvem); render(true); });
-window.__PP = { S, go, openDet, filt, reminderList, get D() { return D; }, get ED() { return ED; }, get FAV() { return FAV; } };
+window.__PP = { S, go, openDet, openItem, get PLc() { return PLc; }, filt, reminderList, get D() { return D; }, get ED() { return ED; }, get FAV() { return FAV; } };
 })();
