@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const PLAYC = window.PP_CANAL === 'play';
-const APP = { nome: 'Painel de Pregões', v: '1.8.0', build: '2026.12.11', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.6', termosData: '07/12/2026' };
+const APP = { nome: 'Painel de Pregões', v: '1.8.1', build: '2026.12.11', ed: 'Android', titular: 'Max Lânio Martins Marinho', termosV: '1.6', termosData: '07/12/2026' };
 const N = window.NATIVE, X = window.EXPORT, C = window.CLOUD, PR = window.PROD;
 const NUVEM = !!(C && C.enabled);
 
@@ -367,6 +367,8 @@ const MC = new Map();                       // memo das correspondências por it
 const brl2 = v => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: v && v < 1 ? 4 : 2 });
 const nfmt = v => (v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const pct = v => (v > 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+/* diferença grande quase sempre é unidade diferente (caixa × unidade): avisa em vez de comemorar */
+const difTag = (df, sufixo) => df == null ? '' : Math.abs(df) > 70 ? `<em class="wr" title="Diferença de ${pct(df)}">confira a unidade · ${pct(df)}</em>` : `<em class="${df <= 0 ? 'ok' : 'wr'}">${pct(df)}${sufixo || ''}</em>`;
 const NV = { alta: 'Correspondência alta', media: 'Correspondência provável', manual: 'Escolhida por você' };
 function prodProcs() {
   const Q = S.Q;
@@ -401,7 +403,7 @@ function vProdutos() {
     let mm = '';
     if (m.p) {
       const df = i.v && m.p.v ? (m.p.v - i.v) / i.v * 100 : null;
-      mm = `<div class="im ${m.nv}"><div class="imt"><b>${esc(m.p.c || 's/ código')}</b><span>${esc(NV[m.nv])}</span></div><p>${esc(m.p.d)}</p><div class="imv"><span>Nosso valor <b>${m.p.v ? brl2(m.p.v) : '—'}</b></span>${df != null ? `<em class="${df <= 0 ? 'ok' : 'wr'}">${pct(df)} vs. estimado</em>` : ''}</div></div>`;
+      mm = `<div class="im ${m.nv}"><div class="imt"><b>${esc(m.p.c || 's/ código')}</b><span>${esc(NV[m.nv])}</span></div><p>${esc(m.p.d)}</p><div class="imv"><span>Nosso valor <b>${m.p.v ? brl2(m.p.v) : '—'}</b>${m.p.u ? ' / ' + esc(m.p.u) : ''}</span>${difTag(df, ' vs. estimado')}</div></div>`;
     } else if (temPl) mm = `<div class="im z">${m.nenhum ? 'Marcado como sem correspondência' : 'Sem correspondência na NOSSA PLANILHA'}</div>`;
     return `<button class="it" data-item="${esc(x.r.ctl + '#' + i.n)}"><div class="ih"><span class="inr">Item ${i.n}</span><span>${nfmt(i.q)} ${esc(i.u)}</span><span class="iv">${est}</span></div><p class="idd">${esc(i.d)}</p>${mm}</button>`;
   };
@@ -434,7 +436,7 @@ function openItem(k, q) {
   const { r, it } = achaItem(k); if (!r || !it) return;
   const m = corr(r, it), cands = PLc.P.length ? PR.candidatos(q || it.d, q ? 8 : 5) : [];
   const row = (a, b) => b ? `<dt>${a}</dt><dd>${esc(b)}</dd>` : '';
-  const opt = c => { const p = PLc.P[c.i], on = m.p && m.i === c.i, df = it.v && p.v ? (p.v - it.v) / it.v * 100 : null; return `<button class="cand${on ? ' on' : ''}" data-pick="${c.i}"><div class="imt"><b>${esc(p.c || 's/ código')}</b><span>${Math.round(c.s * 100)}%</span></div><p>${esc(p.d)}</p><div class="imv"><span>${p.v ? brl2(p.v) : '—'}${p.u ? ' · ' + esc(p.u) : ''}${p.m ? ' · ' + esc(p.m) : ''}</span>${df != null ? `<em class="${df <= 0 ? 'ok' : 'wr'}">${pct(df)}</em>` : ''}</div></button>`; };
+  const opt = c => { const p = PLc.P[c.i], on = m.p && m.i === c.i, df = it.v && p.v ? (p.v - it.v) / it.v * 100 : null; return `<button class="cand${on ? ' on' : ''}" data-pick="${c.i}"><div class="imt"><b>${esc(p.c || 's/ código')}</b><span>${Math.round(c.s * 100)}%</span></div><p>${esc(p.d)}</p><div class="imv"><span>${p.v ? brl2(p.v) : '—'}${p.u ? ' · ' + esc(p.u) : ''}${p.m ? ' · ' + esc(p.m) : ''}</span>${difTag(df)}</div></button>`; };
   $('#itPn').innerHTML = `<div class="grab"><button class="ib" data-act="dclose" aria-label="Fechar">${SVG(IC.x)}</button><span class="sp"></span><button class="ib" data-k="${esc(key(r))}" aria-label="Abrir o processo">${SVG(IC.link)}</button></div>
   <span class="pill">Item ${it.n} · ${esc(r.n)} · ${esc(r.uf)}</span><h2 style="font-size:18px;margin-top:10px">${esc(it.d)}</h2><div class="og">${esc(r.org)}</div>
   ${it.info ? `<p class="obj" style="font-size:13.5px">${esc(it.info)}</p>` : ''}
